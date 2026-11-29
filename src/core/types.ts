@@ -52,6 +52,8 @@ export interface ConfirmationCard {
   button: string;
   /** Needs a second press: a real issue, or a message that can't be unsent. */
   guard: boolean;
+  /** The title for several of these on one card, with {n} for how many, e.g. "Add these {n} To Do tasks?". */
+  many?: string;
 }
 
 export interface HintedField {

@@ -37,14 +37,17 @@ export const clip = (s: unknown, n = 160) => {
  * Run a call to a tool or service and log its name, how long it took and whether it failed.
  * `failed` reads a failure out of a reply that did not throw (MCP tools report errors that way).
  */
+/** Bearer tokens never reach the terminal, even at LOG=debug (Rovo's upload step returns one). */
+const redact = (text: string) => text.replace(/Bearer\s+[\w.~+/=-]+/g, 'Bearer [redacted]');
+
 export async function timed<T>(tag: string, label: string, run: () => Promise<T>, opts: { args?: unknown; failed?: (r: T) => string | undefined } = {}): Promise<T> {
   const t0 = Date.now();
-  if (opts.args !== undefined) debug(tag, () => `${label} args: ${clip(JSON.stringify(opts.args), 1000)}`);
+  if (opts.args !== undefined) debug(tag, () => `${label} args: ${clip(redact(JSON.stringify(opts.args)), 1000)}`);
   try {
     const r = await run();
     const failure = opts.failed?.(r);
     log(tag, `${label} ${failure ? `FAILED: ${clip(failure, 200)}` : 'ok'} (${Date.now() - t0} ms)`);
-    debug(tag, () => `${label} reply: ${clip(JSON.stringify(r), 1000)}`);
+    debug(tag, () => `${label} reply: ${clip(redact(JSON.stringify(r)), 1000)}`);
     return r;
   } catch (e) {
     log(tag, `${label} FAILED after ${Date.now() - t0} ms: ${clip((e as Error).message, 200)}`);

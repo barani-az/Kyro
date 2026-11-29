@@ -35,7 +35,8 @@ export function buildPlan(conn: Connection, fields: Fields, schema: JsonSchema):
 
   const warnings: string[] = [];
   if (conn.connector.manifest.basic) warnings.push('Basic connection: values could not be looked up, only checked against the schema.');
-  if (conn.connector.manifest.live) warnings.push(`This creates a real issue on ${conn.connector.manifest.live}.`);
+  // A change to an existing issue says so itself (`x-live`); otherwise this is a new issue.
+  if (conn.connector.manifest.live) warnings.push(schema['x-live'] ?? `This creates a real issue on ${conn.connector.manifest.live}.`);
   if (conn.readOnly) warnings.push('This connection is read-only, so nothing can be created.');
   warnings.push(...((schema['x-warnings'] ?? []) as string[]));
 
@@ -48,6 +49,7 @@ export function buildPlan(conn: Connection, fields: Fields, schema: JsonSchema):
       warnings,
       button: schema['x-button'] ?? (conn.connector.manifest.live ? 'Create real ticket' : 'Create ticket'),
       guard: Boolean(schema['x-guard'] || conn.connector.manifest.live),
+      ...(schema['x-many'] ? { many: String(schema['x-many']) } : {}),
     },
     errors,
   };

@@ -108,8 +108,12 @@ npm run verify:rovo               # read-only check against your site
 ROVO_READONLY=1 npm run demo      # live connection that refuses all writes
 ```
 
-Try: `@rovo create a task in KAN for <summary>`. Limits: assignee choices appear only after you type a
-name (Rovo's lookup needs a query), and assignable-user checks are left to Jira. A real create was
+Try: `@rovo create a task in KAN for <summary>`, `… and assign it to me` (the signed-in user), or change an
+existing issue: `mark KAN-3 as done and comment that it's fixed` shows one card (with the live-site warning
+and the second press) that moves it and adds the comment. Only the moves Jira offers for that issue are
+accepted. The reasoning step sees your open issues (reported by or assigned to you), so "all my tickets"
+means those. Limits: assignee choices appear only after you type a name (Rovo's lookup needs a query),
+and assignable-user checks are left to Jira. A real create was
 verified end to end: `createJiraIssue` returns `{"data":{"id":"10013","key":"KAN-4"}}`, and the issue
 was read back with `getJiraIssue`. Only a plain Task was created, so priority, assignee and
 components on a live site are still untested.
@@ -178,9 +182,18 @@ What to try:
 - `email Meera that the release moved to Friday`: the card shows the exact recipient and full text
 - `set up a bug triage meeting with Arjun tomorrow at 3 with a Teams link`
 - `remind me to check the release notes on Friday` (a To Do task)
+- `add a To Do task for each of my open Jira issues`: one card lists them all, and "which list?" is
+  asked once. `mark the KAN-3 To Do task done` finds an open task by words from its title.
+- Several things in one request, even across tools: `mark KAN-3 done, comment that it's fixed, and tick off
+  its To Do task` is one card, confirmed once; each part is reported on its own.
 - `post in the Web team's Releases channel that 2.3 is out` (work account)
-- `make a ticket from Sam's email about checkout`: lists matching emails, drafts the ticket from the one
-  you pick, and links back to it. `log the bug from the release chat` does the same for a Teams chat.
+- `check mails from Sam` (or `any emails about checkout?`): lists the matching emails and shows the one you
+  pick, then offers **Make a ticket from it** or **Reply**. Opening an email sends nothing to the LLM; typing a
+  question about it does, with that email in focus.
+- `make a ticket from Sam's email about checkout`: lists matching emails and drafts the ticket from the one
+  you pick. The email's links are listed in the description, and its files (screenshots, documents) are
+  attached to the ticket once it is created; the card names them first. Inline images under 10 KB
+  (signature logos) are left out. `log the bug from the release chat` does the same for a Teams chat.
 - After a ticket is created, buttons offer to reply to whoever reported it, post it in a channel, or set a reminder.
 
 Safety: emails, replies, invites and Teams messages always show the card, even with *Create without

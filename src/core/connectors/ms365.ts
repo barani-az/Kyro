@@ -1,7 +1,7 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Candidate, ExecResult, JsonSchema, PlanStep } from '../types.js';
 import { mcpFailure, timed } from '../log.js';
-import type { Connector, SourceContent } from './contract.js';
+import type { Connector, SourceContent, SourceFile } from './contract.js';
 
 /**
  * Microsoft 365 through Softeria's ms-365-mcp-server (stdio). The server maps each tool 1:1 to a
@@ -15,13 +15,22 @@ const PERSONAL_TOOLS = [
   'login',
   'logout',
   'verify-login',
+  // The server keeps every account ever signed in, and keeps using the first one selected: after signing in
+  // as someone else, this makes the new account the one every call uses.
+  'select-account',
   // Not used by the app, but its scope (User.Read) is: the server's sign-in check reads /me, and without
   // it every check gets 403, so a finished sign-in never counts as signed in.
   'get-current-user',
   'list-todo-task-lists',
   'create-todo-task',
+  // Finding an open task and marking it done; covered by Tasks.ReadWrite, already asked for by create-todo-task.
+  'list-todo-tasks',
+  'update-todo-task',
   'list-mail-messages',
   'get-mail-message',
+  // An email's files, copied onto a ticket made from it. Both need only Mail.Read, already asked for.
+  'list-mail-attachments',
+  'download-bytes',
   'send-mail',
   'reply-mail-message',
   'create-calendar-event',
@@ -35,10 +44,11 @@ export function ms365Args(work: boolean): string[] {
   return ['--enabled-tools', `^(${tools.join('|')})$`, ...(work ? ['--org-mode'] : [])];
 }
 
-export type Ms365Action = 'task' | 'email' | 'reply' | 'meeting' | 'channel' | 'chat';
+export type Ms365Action = 'task' | 'complete' | 'email' | 'reply' | 'meeting' | 'channel' | 'chat';
 
 const ACTIONS: { id: Ms365Action; label: string; work?: boolean }[] = [
   { id: 'task', label: 'To Do task' },
+  { id: 'complete', label: 'Mark a To Do task done' },
   { id: 'email', label: 'Email' },
   { id: 'reply', label: 'Reply to an email' },
   { id: 'meeting', label: 'Meeting invite' },
@@ -53,6 +63,23 @@ const UNSENDABLE = "This can't be unsent. Check the recipient and the full text 
 
 const strip = (html: string) =>
   html.replace(/<br\s*\/?>|<\/p>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\n{3,}/g, '\n\n').trim();
+
+/** Links in an email body: link targets and bare addresses, with Outlook's Safe Links unwrapped. At most 20. */
+export function emailLinks(html: string): string[] {
+  const found = [...html.matchAll(/href\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]).concat(strip(html).match(/https?:\/\/[^\s<>"')\]]+/g) ?? []);
+  const out = new Set<string>();
+  for (const raw of found) {
+    let link = raw.replace(/&amp;/g, '&').trim();
+    try {
+      const u = new URL(link);
+      if (/safelinks\.protection\.outlook\.com$/i.test(u.hostname) && u.searchParams.get('url')) link = u.searchParams.get('url')!;
+    } catch {
+      continue;
+    }
+    if (/^https?:\/\//i.test(link)) out.add(link.replace(/[.,;:]+$/, ''));
+  }
+  return [...out].slice(0, 20);
+}
 
 export interface Ms365Options {
   /** Work or school account: Teams and people lookups are available. */
@@ -70,6 +97,7 @@ export class Ms365Connector implements Connector {
   };
   private tz: string;
   private me?: string;
+  private selected?: string;
   /** Emails and chats already shown or read, so a remembered id (e.g. the email a ticket came from) resolves. */
   private seen = new Map<string, Candidate & { link?: string }>();
 
@@ -128,6 +156,7 @@ export class Ms365Connector implements Connector {
     }
     if (r?.success === true) {
       this.me = r.userData?.displayName ?? this.me;
+      await this.useAccount(r.userData?.userPrincipalName);
       return { signedIn: r.userData?.userPrincipalName ?? r.userData?.displayName ?? 'you' };
     }
     throw new Error(typeof r?.error === 'string' ? r.error : (r?.message ?? 'Sign-in failed.'));
@@ -136,6 +165,14 @@ export class Ms365Connector implements Connector {
   async logout() {
     await this.call('logout');
     this.me = undefined;
+    this.selected = undefined;
+  }
+
+  /** Make the account the user signed in with the one every call uses. Once per account per run. */
+  private async useAccount(account?: string) {
+    if (!account || account === this.selected) return;
+    // A failure is logged by call(); the connection still works for whichever account the server has.
+    if (await this.call('select-account', { account }).then(() => true, () => false)) this.selected = account;
   }
 
   /** The signed-in user's name, so a 1:1 chat is labelled with the other person. */
@@ -157,6 +194,8 @@ export class Ms365Connector implements Connector {
         return { ok: false as const, error, needsReauth: true };
       }
       this.me = r.userData?.displayName ?? '';
+      // A sign-in with a code finishes in the server, so this check is where the app first sees the new account.
+      await this.useAccount(r.userData?.userPrincipalName);
       return { ok: true as const, actingAs: r.userData?.userPrincipalName ?? r.userData?.displayName ?? 'you' };
     } catch (e) {
       return { ok: false as const, error: (e as Error).message, needsReauth: true };
@@ -180,7 +219,11 @@ export class Ms365Connector implements Connector {
         add('due', { title: 'Due date', pattern: DATE, 'x-question': 'When is it due? Use YYYY-MM-DD.' }, false);
         add('importance', { title: 'Importance', enum: ['Low', 'Normal', 'High'] }, false);
         add('notes', { title: 'Notes' }, false);
-        Object.assign(schema, { title: 'Add this To Do task?', 'x-button': 'Add to To Do' });
+        Object.assign(schema, { title: 'Add this To Do task?', 'x-button': 'Add to To Do', 'x-many': 'Add these {n} To Do tasks?' });
+        break;
+      case 'complete':
+        add('todo', { title: 'Task', 'x-lookup': 'todo', 'x-question': 'Which To Do task? Type words from its title.' });
+        Object.assign(schema, { title: 'Mark this To Do task done?', 'x-button': 'Mark done', 'x-many': 'Mark these {n} To Do tasks done?' });
         break;
       case 'email':
         add('to', { title: 'To', ...person });
@@ -244,6 +287,19 @@ export class Ms365Connector implements Connector {
         const r = await this.call('list-todo-task-lists');
         return ((r?.value ?? []) as any[]).map((l) => ({ id: l.id, label: l.displayName }));
       }
+      case 'todo': {
+        // Open tasks in every list. The id carries the list too, since marking one done needs both.
+        const out: Candidate[] = [];
+        for (const l of (await this.call('list-todo-task-lists'))?.value ?? []) {
+          const r = await this.call('list-todo-tasks', { todoTaskListId: l.id, filter: "status ne 'completed'", top: 50 });
+          for (const t of (r?.value ?? []) as any[]) {
+            const c = { id: `${l.id}|${t.id}`, label: String(t.title ?? ''), detail: String(l.displayName ?? '') };
+            this.seen.set(c.id, c);
+            if (!q || c.label.toLowerCase().includes(q.toLowerCase())) out.push(c);
+          }
+        }
+        return out;
+      }
       case 'person': {
         // A typed address is always a valid recipient; names need the work directory.
         const typed = EMAIL.test(q) ? [{ id: q, label: q }] : [];
@@ -278,12 +334,13 @@ export class Ms365Connector implements Connector {
         const r = await this.call('list-mail-messages', {
           ...(q ? { search: `"${q.replace(/"/g, '')}"` } : { orderby: ['receivedDateTime desc'] }),
           top: 8,
-          select: ['id', 'subject', 'from', 'receivedDateTime', 'webLink'],
+          select: ['id', 'subject', 'from', 'receivedDateTime', 'webLink', 'hasAttachments'],
         });
         const mails = ((r?.value ?? []) as any[]).map((m) => ({
           id: m.id as string,
           label: (m.subject as string) || '(no subject)',
-          detail: [m.from?.emailAddress?.name, String(m.receivedDateTime ?? '').slice(0, 10)].filter(Boolean).join(' · '),
+          // Tells apart a follow-up from the email that carried the screenshot. Graph doesn't count images pasted into the body.
+          detail: [m.from?.emailAddress?.name, String(m.receivedDateTime ?? '').slice(0, 10), m.hasAttachments ? 'has attachments' : ''].filter(Boolean).join(' · '),
           link: m.webLink as string | undefined,
         }));
         for (const m of mails) this.seen.set(m.id, m);
@@ -299,7 +356,9 @@ export class Ms365Connector implements Connector {
     if (kind === 'email') {
       const m = await this.call('get-mail-message', { messageId: id, select: ['subject', 'from', 'body', 'webLink', 'receivedDateTime'] });
       const from = m?.from?.emailAddress ?? {};
-      const content = { id, kind, title: m?.subject || '(no subject)', from: from.name || from.address || '', fromAddress: from.address, text: strip(String(m?.body?.content ?? '')).slice(0, 6000), link: m?.webLink };
+      const html = String(m?.body?.content ?? '');
+      const files = await this.files(id).catch(() => []); // the email still opens if its files can't be listed
+      const content = { id, kind, title: m?.subject || '(no subject)', from: from.name || from.address || '', fromAddress: from.address, text: strip(html).slice(0, 6000), link: m?.webLink, files, links: emailLinks(html) };
       this.seen.set(id, { id, label: content.title, detail: content.from, link: content.link });
       return content;
     }
@@ -311,6 +370,25 @@ export class Ms365Connector implements Connector {
       .filter((l) => !l.endsWith(': '));
     const chat = this.seen.get(id);
     return { id, kind, title: chat?.label ?? 'Teams chat', from: chat?.label ?? '', text: lines.join('\n').slice(-6000), link: chat?.link };
+  }
+
+  /**
+   * Files attached to an email. Inline images under 10 KB are left out: those are signature logos and icons.
+   * Graph drops `@odata.type` when fields are picked, so an attached email or OneDrive link is listed too; its
+   * download fails and the ticket says it wasn't copied.
+   * ponytail: size is the only test for a logo; look at the body's cid references if real screenshots get dropped.
+   */
+  private async files(messageId: string): Promise<SourceFile[]> {
+    const r = await this.call('list-mail-attachments', { messageId, select: ['id', 'name', 'contentType', 'size', 'isInline'] });
+    return ((r?.value ?? []) as any[])
+      .filter((a) => !(a.isInline && (a.size ?? 0) < 10_000))
+      .map((a) => ({ id: String(a.id), name: String(a.name || 'attachment'), contentType: String(a.contentType || 'application/octet-stream'), size: Number(a.size ?? 0) }));
+  }
+
+  async download(source: SourceContent, file: SourceFile): Promise<Buffer> {
+    const r = await this.call('download-bytes', { target: `/me/messages/${encodeURIComponent(source.id)}/attachments/${encodeURIComponent(file.id)}/$value` });
+    if (typeof r?.contentBytes !== 'string') throw new Error('no file content came back');
+    return Buffer.from(r.contentBytes, 'base64');
   }
 
   /** Graph wants a local time plus its zone; "2026-11-27 15:00" becomes 2026-11-27T15:00:00. */
@@ -339,6 +417,11 @@ export class Ms365Connector implements Connector {
             confirm: true,
           });
           return { ok: true, id: p.title, url: '', stamp: 'Added to To Do' };
+        }
+        case 'complete': {
+          const [todoTaskListId, todoTaskId] = p.todo.split('|');
+          await this.call('update-todo-task', { todoTaskListId, todoTaskId, body: { status: 'completed' }, confirm: true });
+          return { ok: true, id: this.seen.get(p.todo)?.label ?? 'the task', url: '', stamp: 'Marked done in To Do' };
         }
         case 'email':
           await this.call('send-mail', {
