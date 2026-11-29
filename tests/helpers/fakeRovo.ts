@@ -40,6 +40,11 @@ function fieldsFor(project: string, typeId: string) {
   if (project === 'SAM1') {
     f.push({ fieldId: 'priority', name: 'Priority', required: true, schema: { type: 'priority' }, allowedValues: [{ id: '2', name: 'High' }, { id: '3', name: 'Medium' }, { id: '4', name: 'Low' }] });
     f.push({ fieldId: 'components', name: 'Components', required: false, schema: { type: 'array', items: 'component' } });
+    f.push({ fieldId: 'duedate', name: 'Due date', required: false, schema: { type: 'date' } });
+    f.push({ fieldId: 'customfield_10015', name: 'Start date', required: false, schema: { type: 'date' } });
+    f.push({ fieldId: 'customfield_10016', name: 'Story point estimate', required: false, schema: { type: 'number' } });
+    f.push({ fieldId: 'customfield_10021', name: 'Flagged', required: false, schema: { type: 'array', items: 'option' }, allowedValues: [{ id: '10019', value: 'Impediment' }] });
+    f.push({ fieldId: 'customfield_10001', name: 'Team', required: false, schema: { type: 'team' } });
   }
   return f;
 }

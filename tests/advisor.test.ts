@@ -103,6 +103,11 @@ describe('parseAdvice', () => {
     expect(u.fields.summary.value).toBe('Login page crashes on Safari');
     expect(u.fields.priority.confidence).toBeLessThan(u.fields.summary.confidence);
   });
+  it('keeps other Jira fields by name as text, and passes them on as hints', () => {
+    const t = parseAdvice({ ...BUG, ticket: { ...BUG.ticket, fields: { 'Due date': '2026-12-01', 'Story point estimate': 3, Labels: ['auth', 'beta'], bad: {} } } })?.ticket;
+    expect(t?.fields).toEqual({ 'Due date': '2026-12-01', 'Story point estimate': '3', Labels: 'auth, beta' });
+    expect(toUnderstanding(t!).fields['Due date'].value).toBe('2026-12-01');
+  });
   it('treats a project the model picked as a guess, but one the user typed as stated', () => {
     expect(toUnderstanding(BUG.ticket).fields.project.confidence).toBeLessThan(0.7);
     expect(toUnderstanding(BUG.ticket, 'login crashes on safari, project unknown').fields.project.confidence).toBeLessThan(0.7);

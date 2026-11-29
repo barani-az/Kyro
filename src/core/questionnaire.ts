@@ -106,13 +106,12 @@ export class Questionnaire {
       const required = (schema.required ?? []) as string[];
       for (const key of Object.keys(props)) {
         if (this.fields[key] || this.gaveUp.has(key)) continue;
-        const hint = this.hints[key];
+        const hint = this.takeHint(key, props);
         if (!hint) {
           // A required field we must ask comes first: later fields (e.g. issue type) may depend on it.
           if (required.includes(key)) break;
           continue;
         }
-        delete this.hints[key];
         const q = await this.applyHint(key, props[key], hint);
         if (q) return q;
         continue outer; // the schema may now be larger (project and type unlock more fields)
@@ -123,6 +122,34 @@ export class Questionnaire {
       return this.ask(missing, props[missing] ?? { type: 'string', title: missing }, 3);
     }
     return 'done';
+  }
+
+  /**
+   * The hint for a field, by its id ("duedate") or by the name the tool shows ("Due date", "story points").
+   * A hint by name is the newer one when both exist: the model names fields, a kept draft value uses the id.
+   */
+  private takeHint(key: string, props: Record<string, JsonSchema>): HintedField | undefined {
+    const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((w) => w.replace(/s$/, ''));
+    const fits = (name: string) => {
+      const n = words(name);
+      const all = Object.entries(props);
+      const exact = all.filter(([, p]) => words(String(p.title ?? '')).join(' ') === n.join(' '));
+      const loose = all.filter(([, p]) => n.length > 0 && n.every((w) => words(String(p.title ?? '')).includes(w)));
+      const found = exact.length ? exact : loose;
+      return found.length === 1 && found[0][0] === key; // ambiguous ("date") matches nothing
+    };
+    const byName = Object.keys(this.hints).find((name) => name !== key && !props[name] && fits(name));
+    const name = byName ?? (this.hints[key] ? key : undefined);
+    if (!name) return undefined;
+    const hint = this.hints[name];
+    delete this.hints[name];
+    delete this.hints[key];
+    return hint;
+  }
+
+  /** Hints no field took, e.g. a due date for an issue type without one. */
+  unused(): string[] {
+    return Object.entries(this.hints).map(([k, h]) => `${k} (${h.value})`);
   }
 
   private async applyHint(key: string, prop: JsonSchema, hint: HintedField): Promise<Question | undefined> {

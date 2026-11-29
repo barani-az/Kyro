@@ -40,6 +40,23 @@ describe('changing existing issues', () => {
       llm: gw,
     });
 
+  it('puts each value the user gave in its own Jira field, typed the way Jira wants, and says what had no field', async () => {
+    const draft = (fields: Record<string, string>) => ({ intent: 'ticket', reply: 'Drafted.', suggestions: [], ticket: { issuetype: 'Task', summary: 'Fix login for beta users', priority: 'High', project: 'SAM1', fields } });
+    const { gw, calls } = scripted([draft({ 'Due date': '2026-12-01', 'story points': '3', Flagged: 'Impediment', Team: 'Platform' }), draft({ duedate: '2026-12-03' })]);
+    const s = session(gw);
+    let card = cardOf(await s.handle({ type: 'submit', text: 'fix login for beta users in SAM1, due 1st december, 3 points, flag it, team platform' }));
+    const rows = () => Object.fromEntries(card.card.rows.map((r) => [r.title, r.value]));
+    expect(rows()).toMatchObject({ 'Due date': '2026-12-01', 'Story point estimate': '3', Flagged: 'Impediment' });
+    expect(card.card.warnings).toContain('Not set, this ticket has no field for: Team (Platform)');
+    // A change keeps the draft, and the model is told which fields the ticket has.
+    card = cardOf(await s.handle({ type: 'submit', text: 'make it due the 3rd instead' }));
+    expect(calls[1].user).toContain('Fields this ticket can have: Priority (High, Medium, Low), Due date, Start date, Story point estimate, Flagged (Impediment)');
+    expect(rows()['Due date']).toBe('2026-12-03');
+    await s.handle({ type: 'confirm' });
+    const create = fake.calls.filter((c) => c.name === 'createJiraIssue').at(-1)!;
+    expect(create.args.additional_fields).toEqual({ duedate: '2026-12-03', customfield_10016: 3, customfield_10021: [{ value: 'Impediment' }] });
+  });
+
   it('moves an issue to Done and comments on it, on one card that says it changes a real issue', async () => {
     const { gw, calls } = scripted([
       { intent: 'action', reply: 'Moving KAN-3 to Done.', suggestions: [], action: { kind: 'status', fields: { issue: 'KAN-3', status: 'done', comment: 'The issue has been fixed in prior.' } } },
@@ -126,8 +143,9 @@ describe('fieldsToSchema', () => {
       { fieldId: 'customfield_10019', name: 'Rank', required: false },
       { fieldId: 'attachment', name: 'Attachment', required: false },
       { fieldId: 'assignee', name: 'Assignee', required: false },
+      { fieldId: 'duedate', name: 'Due date', required: false },
     ]);
-    expect(Object.keys(properties)).toEqual(['summary', 'assignee']);
+    expect(Object.keys(properties)).toEqual(['summary', 'assignee', 'duedate']);
     expect(required).toEqual(['summary']);
   });
 
@@ -182,7 +200,7 @@ describe('RovoJiraConnector', () => {
     const res = await rovo.execute({
       connectionId: 'rovo',
       op: 'create',
-      params: { project: 'SAM1', issuetype: 'Task', summary: 'Fix login', priority: 'High', assignee: 'acc-1', components: 'Frontend', labels: 'a, b' },
+      params: { project: 'SAM1', issuetype: 'Task', summary: 'Fix login', priority: 'High', assignee: 'acc-1', components: 'Frontend', labels: 'a, b', duedate: '2026-12-01' },
     });
     expect(res).toMatchObject({ ok: true, url: expect.stringContaining(`${SITE}/browse/SAM1-`) });
     const call = fake.calls.find((c) => c.name === 'createJiraIssue')!;
@@ -194,7 +212,7 @@ describe('RovoJiraConnector', () => {
       priority: 'High',
       assignee: 'acc-1',
       labels: ['a', 'b'],
-      additional_fields: { components: [{ name: 'Frontend' }] },
+      additional_fields: { components: [{ name: 'Frontend' }], duedate: '2026-12-01' },
     });
   });
 

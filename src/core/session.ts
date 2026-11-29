@@ -18,7 +18,7 @@ import { clip, log } from './log.js';
 import { matchAnswer } from './matcher.js';
 import { Questionnaire, type Profile } from './questionnaire.js';
 import { route } from './router.js';
-import type { Candidate, ConfirmationCard, Fields, HintedField, Question, Understanding } from './types.js';
+import type { Candidate, ConfirmationCard, Fields, HintedField, JsonSchema, Question, Understanding } from './types.js';
 import { understand } from './understand.js';
 
 export type UiToCore =
@@ -361,6 +361,11 @@ export class Session {
               .filter(([k]) => k !== 'assignee' && k !== 'components')
               .map(([k, v]) => `${k}: ${v.label}`),
             question: live.kind === 'asking' ? this.lastQuestion?.text : undefined,
+            available: live.qn.fields.action
+              ? undefined
+              : Object.entries(((await live.qn.schema()).properties ?? {}) as Record<string, JsonSchema>)
+                  .filter(([k]) => !['action', 'project', 'issuetype', 'summary', 'description', 'assignee', 'components'].includes(k))
+                  .map(([, p]) => (p.enum ? `${p.title} (${(p.enum as string[]).join(', ')})` : String(p.title))),
           }
         : undefined;
     const advice = await this.consult(text, images, draft);
@@ -643,10 +648,14 @@ export class Session {
     }
     const titles = unresolved.map((k) => String(schema.properties?.[k]?.title ?? k));
     const files = conn.connector.attach ? (source?.files ?? []) : [];
-    const note = files.length ? `Also attaches ${files.length === 1 ? 'the file' : `${files.length} files`} from the email: ${files.map((f) => f.name).join(', ')}` : '';
+    const notes = [
+      files.length ? `Also attaches ${files.length === 1 ? 'the file' : `${files.length} files`} from the email: ${files.map((f) => f.name).join(', ')}` : '',
+      // A value the user gave that has nowhere to go here is said, not silently dropped.
+      !qn.fields.action && qn.unused().length ? `Not set, this ticket has no field for: ${qn.unused().join(', ')}` : '',
+    ].filter(Boolean);
     this.lastCard = {
       type: 'card',
-      card: note ? { ...plan.card, warnings: [...plan.card.warnings, note] } : plan.card,
+      card: notes.length ? { ...plan.card, warnings: [...plan.card.warnings, ...notes] } : plan.card,
       canConfirm: unresolved.length === 0 && plan.errors.length === 0 && !conn.readOnly,
       unresolved: titles,
       options: unresolved.length ? ['answer-one', 'save-draft'] : [],

@@ -61,6 +61,8 @@ export interface TicketProposal {
   project?: string;
   components?: string;
   assignee?: string;
+  /** Other Jira fields by the name Jira shows, e.g. {"Due date": "2026-12-01", "Story point estimate": "3"}. */
+  fields?: Record<string, string>;
 }
 
 export interface Advice {
@@ -109,6 +111,7 @@ When proposing a ticket:
 - issuetype: one of Bug, Task, Story, Epic.
 - priority: one of Highest, High, Medium, Low, judged from real impact. Highest: security exposure, outage or data loss. High: users are blocked or revenue is affected. Medium: normal work, including a plain deadline. Low: minor or cosmetic. If nothing signals urgency, use Medium.
 - project, components, assignee: set ONLY if the user named them, or exactly one project in the list below clearly fits. Use the exact project key. Otherwise leave them out and the app will ask. For "assign it to me" (or myself), use assignee "me".
+- fields: every other value the user gave that has its own Jira field, keyed by the field's name: as listed under "Fields this ticket can have" when given, otherwise as Jira names it (Due date, Start date, Labels, Story point estimate, Parent, Fix versions). A deadline is the Due date. Dates as YYYY-MM-DD worked out from "Now", numbers as digits, several labels comma-separated, a parent as its issue key. Put such a value in its field, not in the description.
 - reasoning: one or two sentences on why this type and priority.
 
 When proposing an action, put its values in "action":{"kind":...,"fields":{...}} using only these fields:
@@ -127,7 +130,7 @@ Write the full message text the user would send, in their voice, short and polit
 Style: plain and direct, no filler, no emoji, at most three short sentences. For a ticket, say what you concluded and why (the type and how urgent it is) and note that the draft is below. Do NOT ask whether to create it: the app shows the draft for the user to confirm. "suggestions" are up to three genuinely useful things the user might say next, such as adding detail or assigning someone. Never "Create" or "Cancel". An empty list is fine. If the conversation shows the user is following up, use what was said before.
 
 Respond with JSON only, in this shape:
-{"intent":"answer"|"ticket"|"clarify"|"screenshot"|"action","reply":string,"reasoning":string?,"suggestions":string[],"ticket":{"issuetype":string?,"summary":string,"description":string?,"priority":string?,"project":string?,"components":string?,"assignee":string?}?,"action":{"kind":string,"fields":{}}?,"actions":[{"kind":string,"fields":{}}]?,"from":{"kind":"email"|"chat","query":string}?}`;
+{"intent":"answer"|"ticket"|"clarify"|"screenshot"|"action","reply":string,"reasoning":string?,"suggestions":string[],"ticket":{"issuetype":string?,"summary":string,"description":string?,"priority":string?,"project":string?,"components":string?,"assignee":string?,"fields":{}?}?,"action":{"kind":string,"fields":{}}?,"actions":[{"kind":string,"fields":{}}]?,"from":{"kind":"email"|"chat","query":string}?}`;
 
 function str(v: unknown, max: number): string | undefined {
   return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined;
@@ -177,9 +180,21 @@ export function parseAdvice(raw: unknown): Advice | undefined {
       project: str(t.project, 40),
       components: str(t.components, 60),
       assignee: str(t.assignee, 80),
+      fields: fieldMap(t.fields),
     };
   }
   return advice;
+}
+
+/** Extra Jira fields by name: plain text values only, a few at most. */
+function fieldMap(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw).slice(0, 10)) {
+    const val = typeof v === 'number' ? String(v) : Array.isArray(v) ? str(v.join(', '), 200) : str(v, 200);
+    if (k.trim() && k.length <= 40 && val) out[k.trim()] = val;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 function parseAction(raw: unknown): ActionProposal | undefined {
@@ -203,6 +218,8 @@ function parseAction(raw: unknown): ActionProposal | undefined {
 export interface DraftContext {
   connection: string;
   fields: string[];
+  /** The other fields this ticket type has, by name, e.g. "Due date". */
+  available?: string[];
   /** A question the app is waiting for an answer to. */
   question?: string;
 }
@@ -229,6 +246,7 @@ function buildPrompt(history: Turn[], text: string, ctx: AdvisorContext, hasImag
   if (history.length) lines.push(`Conversation so far:\n${history.map((t) => `${t.role === 'user' ? 'User' : 'Assistant'}: ${t.text}`).join('\n')}`);
   if (draft) {
     lines.push(`Draft ticket being discussed (NOT created yet) on ${draft.connection}:\n${draft.fields.map((f) => `- ${f}`).join('\n')}`);
+    if (draft.available?.length) lines.push(`Fields this ticket can have: ${draft.available.join(', ')}`);
     if (draft.question) lines.push(`The app is asking the user: ${draft.question}`);
   }
   lines.push(`The user just said:\n${text}`);
@@ -302,6 +320,7 @@ export function toUnderstanding(t: TicketProposal, said = ''): Understanding {
   put('project', t.project, t.project && named(t.project) ? 0.9 : 0.6);
   put('components', t.components, 0.75);
   put('assignee', t.assignee, 0.75);
+  for (const [k, v] of Object.entries(t.fields ?? {})) put(k, v, 0.85);
   return { operation: 'create', fields };
 }
 

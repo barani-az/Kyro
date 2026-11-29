@@ -15,7 +15,28 @@ export const ROVO_URL = 'https://mcp.atlassian.com/v2/mcp?tools=all';
 
 const SKIPPED = new Set(['project', 'issuetype', 'reporter', 'attachment', 'issuelinks', 'issuerestriction']);
 /** Optional fields we know how to ask about; any other optional field is left alone. */
-const SUPPORTED_OPTIONAL = new Set(['summary', 'description', 'priority', 'assignee', 'labels', 'components']);
+const SUPPORTED_OPTIONAL = new Set(['summary', 'description', 'priority', 'assignee', 'labels', 'components', 'duedate']);
+/** Field types the app can fill from what the user said. Others (team, rank, development) are left alone. */
+const FILLABLE = new Set(['string', 'date', 'datetime', 'number', 'priority', 'user', 'option', 'version', 'issuelink']);
+const FILLABLE_ITEMS = new Set(['string', 'option', 'version', 'component']);
+const fillable = (f: RovoField) => (f.schema?.type === 'array' ? FILLABLE_ITEMS.has(f.schema.items ?? '') : FILLABLE.has(f.schema?.type ?? ''));
+
+/** A typed value in the shape Jira's REST API wants for the field. */
+function jiraValue(f: RovoField | undefined, v: string): unknown {
+  const list = () => v.split(',').map((s) => s.trim()).filter(Boolean);
+  switch (f?.schema?.type) {
+    case 'number': return Number(v);
+    case 'option': return { value: v };
+    case 'user': return { accountId: v };
+    case 'version': return { name: v };
+    case 'array':
+      if (f.schema.items === 'option') return list().map((value) => ({ value }));
+      if (f.schema.items === 'version' || f.schema.items === 'component') return list().map((name) => ({ name }));
+      return list();
+    default: return v;
+  }
+}
+
 const ORDER = ['summary', 'parent', 'priority', 'components', 'description', 'assignee', 'labels'];
 
 interface RovoField {
@@ -32,13 +53,15 @@ export function fieldsToSchema(fields: RovoField[]): { properties: Record<string
   const required: string[] = [];
   for (const f of fields) {
     if (SKIPPED.has(f.fieldId)) continue;
-    if (!f.required && !SUPPORTED_OPTIONAL.has(f.fieldId)) continue;
+    if (!f.required && !SUPPORTED_OPTIONAL.has(f.fieldId) && !fillable(f)) continue;
     const prop: JsonSchema = { type: 'string', title: f.name };
-    if (f.fieldId === 'assignee') prop['x-lookup'] = 'user';
-    else if (f.fieldId === 'components') prop['x-lookup'] = 'component';
+    if (f.fieldId === 'assignee' || f.schema?.type === 'user') prop['x-lookup'] = 'user';
+    else if (f.fieldId === 'components' || f.schema?.items === 'component') prop['x-lookup'] = 'component';
     else if (f.allowedValues?.length) {
       prop.enum = f.allowedValues.map((v) => v.name ?? v.value).filter((v): v is string => Boolean(v));
     }
+    if (f.schema?.type === 'date') Object.assign(prop, { pattern: '^\\d{4}-\\d{2}-\\d{2}$', 'x-question': `What ${f.name.toLowerCase()}? Type it as YYYY-MM-DD.` });
+    if (f.schema?.type === 'number') Object.assign(prop, { pattern: '^-?\\d+(\\.\\d+)?$', 'x-question': `What ${f.name.toLowerCase()}? Type a number.` });
     if (f.fieldId === 'parent') prop.title = 'Parent issue key';
     properties[f.fieldId] = prop;
     if (f.required) required.push(f.fieldId);
@@ -254,12 +277,13 @@ export class RovoJiraConnector implements Connector {
       issueType: p.issuetype,
     };
     const extra: Record<string, unknown> = {};
+    const meta = this.meta.get(`${p.project}/${p.issuetype}`) ?? [];
     for (const [k, v] of Object.entries(p)) {
       if (k === 'project' || k === 'issuetype' || k === 'summary') continue;
       if (['description', 'priority', 'assignee', 'parent'].includes(k)) args[k] = v;
       else if (k === 'labels') args.labels = v.split(',').map((s) => s.trim()).filter(Boolean);
       else if (k === 'components') extra.components = [{ name: v }];
-      else extra[k] = v;
+      else extra[k] = jiraValue(meta.find((f) => f.fieldId === k), v);
     }
     if (Object.keys(extra).length) args.additional_fields = extra;
 
