@@ -103,6 +103,10 @@ describe('parseAdvice', () => {
     expect(u.fields.summary.value).toBe('Login page crashes on Safari');
     expect(u.fields.priority.confidence).toBeLessThan(u.fields.summary.confidence);
   });
+  it('keeps the fields of an edit by their Jira names', () => {
+    const a = parseAdvice({ intent: 'action', reply: 'x', suggestions: [], action: { kind: 'edit', fields: { issue: 'KAN-3', 'Due date': '2026-12-03', Priority: 'High' } } });
+    expect(a?.action).toEqual({ kind: 'edit', fields: { issue: 'KAN-3', 'Due date': '2026-12-03', Priority: 'High' } });
+  });
   it('keeps other Jira fields by name as text, and passes them on as hints', () => {
     const t = parseAdvice({ ...BUG, ticket: { ...BUG.ticket, fields: { 'Due date': '2026-12-01', 'Story point estimate': 3, Labels: ['auth', 'beta'], bad: {} } } })?.ticket;
     expect(t?.fields).toEqual({ 'Due date': '2026-12-01', 'Story point estimate': '3', Labels: 'auth, beta' });

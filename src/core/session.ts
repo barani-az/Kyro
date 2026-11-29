@@ -659,7 +659,7 @@ export class Session {
       files.length ? `Also attaches ${files.length === 1 ? 'the file' : `${files.length} files`} from the email: ${files.map((f) => f.name).join(', ')}` : '',
       !qn.fields.action && shots?.length ? `Also attaches ${shots.length === 1 ? 'the screenshot' : `${shots.length} screenshots`}` : '',
       // A value the user gave that has nowhere to go here is said, not silently dropped.
-      !qn.fields.action && qn.unused().length ? `Not set, this ticket has no field for: ${qn.unused().join(', ')}` : '',
+      (!qn.fields.action || qn.fields.action.id === 'edit') && qn.unused().length ? `Not set, there is no field for: ${qn.unused().join(', ')}` : '',
     ].filter(Boolean);
     this.lastCard = {
       type: 'card',

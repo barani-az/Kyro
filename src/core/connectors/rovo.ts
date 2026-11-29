@@ -29,6 +29,8 @@ function jiraValue(f: RovoField | undefined, v: string): unknown {
     case 'option': return { value: v };
     case 'user': return { accountId: v };
     case 'version': return { name: v };
+    case 'priority': return { name: v };
+    case 'issuelink': return { key: v };
     case 'array':
       if (f.schema.items === 'option') return list().map((value) => ({ value }));
       if (f.schema.items === 'version' || f.schema.items === 'component') return list().map((name) => ({ name }));
@@ -75,8 +77,10 @@ export function fieldsToSchema(fields: RovoField[]): { properties: Record<string
 const UPDATES = [
   { id: 'status', label: 'Change the status' },
   { id: 'comment', label: 'Add a comment' },
+  { id: 'edit', label: 'Change fields' },
 ];
 const ACTION: JsonSchema = { type: 'string', title: 'Action', 'x-lookup': 'action' };
+const ISSUE: JsonSchema = { type: 'string', title: 'Issue', 'x-lookup': 'issue', 'x-question': 'Which issue? Type its key, for example KAN-12.' };
 /** A comment, posted right after a new issue is created; `mention` starts it with an @mention so Jira notifies that person. */
 const COMMENT: JsonSchema = { type: 'string', title: 'Comment' };
 const MENTION: JsonSchema = { type: 'string', title: 'Notify', 'x-lookup': 'user', 'x-question': 'Who should be notified? Type their name.' };
@@ -91,6 +95,7 @@ export class RovoJiraConnector implements Connector {
   private typeIds = new Map<string, string>(); // "PROJ/TypeName" -> issue type id
   private meta = new Map<string, RovoField[]>(); // "PROJ/TypeName" -> fields
   private names = new Map<string, string>(); // accountId -> display name, for the text of an @mention
+  private issueTypes = new Map<string, string>(); // "KAN-12" -> "KAN/Task", for the fields an edit may change
 
   constructor(private client: Client, private opts: { cloudId?: string; fetch?: typeof fetch } = {}) {}
 
@@ -146,6 +151,7 @@ export class RovoJiraConnector implements Connector {
 
   async getSchema(ctx: Record<string, string>): Promise<JsonSchema> {
     if (ctx.action === 'status' || ctx.action === 'comment') return this.updateSchema(ctx.action);
+    if (ctx.action === 'edit') return this.editSchema(ctx.issue);
     const base = {
       type: 'object',
       properties: {
@@ -186,7 +192,7 @@ export class RovoJiraConnector implements Connector {
     const site = await this.ensureSite();
     const properties: Record<string, JsonSchema> = {
       action: ACTION,
-      issue: { type: 'string', title: 'Issue', 'x-lookup': 'issue', 'x-question': 'Which issue? Type its key, for example KAN-12.' },
+      issue: ISSUE,
     };
     if (action === 'status') properties.status = { type: 'string', title: 'Move to', 'x-lookup': 'transition', 'x-question': 'Which status should it move to?' };
     properties.comment = COMMENT;
@@ -200,6 +206,39 @@ export class RovoJiraConnector implements Connector {
       'x-many': action === 'status' ? 'Change these {n} issues?' : 'Add these {n} comments?',
       'x-live': `This changes a real issue on ${site.url}.`,
     };
+  }
+
+  /** Change an issue's fields: any its type has (due date, priority, assignee, labels…), each matched by name. */
+  private async editSchema(issue?: string): Promise<JsonSchema> {
+    const site = await this.ensureSite();
+    const properties: Record<string, JsonSchema> = { action: ACTION, issue: ISSUE };
+    // The description is left out: an edit replaces it whole, and what is there would be lost.
+    if (issue) for (const [k, p] of Object.entries(fieldsToSchema(await this.issueFields(issue)).properties)) if (k !== 'description') properties[k] = p;
+    return {
+      type: 'object',
+      properties,
+      required: ['action', 'issue'],
+      title: 'Change this issue?',
+      'x-button': 'Save changes',
+      'x-many': 'Change these {n} issues?',
+      'x-live': `This changes a real issue on ${site.url}.`,
+    };
+  }
+
+  /** The fields an existing issue's type has, from its project and type. */
+  private async issueFields(issue: string): Promise<RovoField[]> {
+    let key = this.issueTypes.get(issue);
+    if (!key) {
+      const site = await this.ensureSite();
+      const res = await this.call('getJiraIssue', { cloudId: site.cloudId, issueIdOrKey: issue, fields: ['project', 'issuetype'] });
+      const project = res?.fields?.project?.key;
+      const type = res?.fields?.issuetype?.name;
+      if (!project || !type) return [];
+      await this.getSchema({ project, issuetype: type }); // loads that type's fields
+      key = `${project}/${type}`;
+      this.issueTypes.set(issue, key);
+    }
+    return this.meta.get(key) ?? [];
   }
 
   /** Issues found with a JQL search: key, summary, status and link. */
@@ -280,6 +319,7 @@ export class RovoJiraConnector implements Connector {
   async execute(step: PlanStep): Promise<ExecResult> {
     const p = step.params;
     if (p.action === 'status' || p.action === 'comment') return this.update(p);
+    if (p.action === 'edit') return this.edit(p);
     const args: Record<string, unknown> = {
       projectKey: p.project,
       summary: p.summary,
@@ -335,6 +375,21 @@ export class RovoJiraConnector implements Connector {
     } catch (e) {
       const why = (e as Error).message;
       return { ok: false, error: moved ? `${p.issue} moved, but the comment failed: ${why}` : why, retryable: false };
+    }
+  }
+
+  /** Set the changed fields of an issue, each in the shape Jira wants for it. */
+  private async edit(p: Record<string, string>): Promise<ExecResult> {
+    const site = await this.ensureSite();
+    const meta = await this.issueFields(p.issue);
+    const fields: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(p)) if (k !== 'action' && k !== 'issue') fields[k] = jiraValue(meta.find((f) => f.fieldId === k), v);
+    if (!Object.keys(fields).length) return { ok: false, error: 'Nothing to change: no field was given.', retryable: false };
+    try {
+      await this.call('editJiraIssue', { cloudId: site.cloudId, issueIdOrKey: p.issue, fields });
+      return { ok: true, id: p.issue, url: `${site.url}/browse/${p.issue}`, stamp: 'Updated' };
+    } catch (e) {
+      return { ok: false, error: (e as Error).message, retryable: false };
     }
   }
 

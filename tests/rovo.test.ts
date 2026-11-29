@@ -47,7 +47,7 @@ describe('changing existing issues', () => {
     let card = cardOf(await s.handle({ type: 'submit', text: 'fix login for beta users in SAM1, due 1st december, 3 points, flag it, team platform' }));
     const rows = () => Object.fromEntries(card.card.rows.map((r) => [r.title, r.value]));
     expect(rows()).toMatchObject({ 'Due date': '2026-12-01', 'Story point estimate': '3', Flagged: 'Impediment' });
-    expect(card.card.warnings).toContain('Not set, this ticket has no field for: Team (Platform)');
+    expect(card.card.warnings).toContain('Not set, there is no field for: Team (Platform)');
     // A change keeps the draft, and the model is told which fields the ticket has.
     card = cardOf(await s.handle({ type: 'submit', text: 'make it due the 3rd instead' }));
     expect(calls[1].user).toContain('Fields this ticket can have: Priority (High, Medium, Low), Due date, Start date, Story point estimate, Flagged (Impediment)');
@@ -100,6 +100,30 @@ describe('changing existing issues', () => {
     expect(fake.calls.filter((c) => c.name === 'addOrEditJiraIssueComment').at(-1)!.args).toMatchObject({
       issueIdOrKey: 'KAN-3',
       commentBody: '<p><span data-type="mention" data-user-id="acc-1">@Arjun Kumar</span> Fixed now.</p>',
+    });
+  });
+
+  it('changes any field of an existing issue by its Jira name, in the shape Jira wants', async () => {
+    const { gw } = scripted([
+      { intent: 'action', reply: 'Changing SAM1-7.', suggestions: [], action: { kind: 'edit', fields: { issue: 'SAM1-7', 'Due date': '2026-12-03', Priority: 'High', 'story points': 5, Assignee: 'arjun kumar', Team: 'Platform' } } },
+    ]);
+    const s = session(gw);
+    const card = cardOf(await s.handle({ type: 'submit', text: 'SAM1-7: due 3 dec, high priority, 5 points, give it to arjun kumar, team platform' }));
+    expect(card.card).toMatchObject({ title: 'Change this issue?', button: 'Save changes' });
+    expect(Object.fromEntries(card.card.rows.map((r) => [r.title, r.value]))).toMatchObject({
+      Action: 'Change fields',
+      Issue: 'SAM1-7 Billing export fails',
+      'Due date': '2026-12-03',
+      Priority: 'High',
+      'Story point estimate': '5',
+      Assignee: 'Arjun Kumar',
+    });
+    expect(card.card.warnings).toEqual([`This changes a real issue on ${SITE}.`, 'Not set, there is no field for: Team (Platform)']);
+    expect(await s.handle({ type: 'confirm' })).toMatchObject([{ type: 'result', ok: true, text: 'SAM1-7', stamp: 'Updated' }]);
+    expect(fake.calls.find((c) => c.name === 'editJiraIssue')!.args).toEqual({
+      cloudId: CLOUD_ID,
+      issueIdOrKey: 'SAM1-7',
+      fields: { duedate: '2026-12-03', priority: { name: 'High' }, customfield_10016: 5, assignee: { accountId: 'acc-1' } },
     });
   });
 

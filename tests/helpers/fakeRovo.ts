@@ -66,6 +66,7 @@ export function createFakeRovo(): FakeRovo {
   const issues = [
     { key: 'KAN-3', summary: 'Login page crashes on Safari', status: 'To Do' },
     { key: 'KAN-4', summary: 'Update the onboarding checklist', status: 'In Progress' },
+    { key: 'SAM1-7', summary: 'Billing export fails', status: 'Done' }, // done, so it isn't among the open ones
   ];
   const find = (key: unknown) => issues.find((i) => i.key === key);
   const server = new Server({ name: 'fake-rovo', version: '0' }, { capabilities: { tools: {} } });
@@ -120,6 +121,12 @@ export function createFakeRovo(): FakeRovo {
         issue.status = t.to.name;
         return ok({});
       }
+      case 'getJiraIssue': {
+        const i = find(a.issueIdOrKey);
+        return i ? ok({ key: i.key, fields: { project: { key: i.key.split('-')[0] }, issuetype: { name: 'Task' } } }) : fail('Issue does not exist');
+      }
+      case 'editJiraIssue':
+        return find(a.issueIdOrKey) ? ok({ key: a.issueIdOrKey }) : fail('Issue does not exist');
       case 'addOrEditJiraIssueComment':
         if (!find(a.issueIdOrKey) || !a.commentBody) return fail('issueIdOrKey and commentBody are required');
         return ok({ id: '10100' });

@@ -35,9 +35,9 @@ export interface AdvisorContext {
 }
 
 /** Microsoft 365 actions, then changes to an existing Jira issue (status, comment). */
-export type ActionKind = 'task' | 'complete' | 'email' | 'reply' | 'meeting' | 'channel' | 'chat' | 'status' | 'comment';
-const ACTION_KINDS: ActionKind[] = ['task', 'complete', 'email', 'reply', 'meeting', 'channel', 'chat', 'status', 'comment'];
-export const JIRA_ACTIONS: ActionKind[] = ['status', 'comment'];
+export type ActionKind = 'task' | 'complete' | 'email' | 'reply' | 'meeting' | 'channel' | 'chat' | 'status' | 'comment' | 'edit';
+const ACTION_KINDS: ActionKind[] = ['task', 'complete', 'email', 'reply', 'meeting', 'channel', 'chat', 'status', 'comment', 'edit'];
+export const JIRA_ACTIONS: ActionKind[] = ['status', 'comment', 'edit'];
 /** The fields each action may carry; they are the connectors' own field names. */
 const ACTION_FIELDS = ['list', 'title', 'due', 'importance', 'notes', 'todo', 'to', 'subject', 'body', 'start', 'duration', 'attendees', 'online', 'team', 'channel', 'chat', 'message', 'issue', 'status', 'comment', 'mention'];
 const LONG_FIELDS = new Set(['body', 'message', 'notes', 'comment']);
@@ -98,7 +98,7 @@ If an image is attached, read it carefully: the page or app, the address, error 
 This is a conversation. If a draft ticket is being discussed:
 - When the user changes it or adds detail, choose "ticket" and return the COMPLETE updated ticket, keeping every value they did not change. Say briefly what you changed.
 - When they only ask a question or chat, choose "answer" and leave the draft alone.
-- Never say a ticket has been created: the app creates it only when the user confirms.
+- Never say a ticket was created or anything was done: the app does it only when the user confirms. Say what the draft or card will do.
 
 Never ask two clarifying questions in a row. If you already asked once and the user is still vague: when it is a problem on their computer or in an app, choose "screenshot" and offer to look; otherwise propose the best ticket you can from what they said. An "IT task" or "IT issue" means a problem with their computer, network or software, not a Jira task.
 
@@ -114,7 +114,8 @@ When proposing a ticket:
 - issuetype: one of Bug, Task, Story, Epic.
 - priority: one of Highest, High, Medium, Low, judged from real impact. Highest: security exposure, outage or data loss. High: users are blocked or revenue is affected. Medium: normal work, including a plain deadline. Low: minor or cosmetic. If nothing signals urgency, use Medium.
 - project, components, assignee: set ONLY if the user named them, or exactly one project in the list below clearly fits. Use the exact project key. Otherwise leave them out and the app will ask. For "assign it to me" (or myself), use assignee "me".
-- fields: every other value the user gave that has its own Jira field, keyed by the field's name: as listed under "Fields this ticket can have" when given, otherwise as Jira names it (Due date, Start date, Labels, Story point estimate, Parent, Fix versions). A deadline is the Due date. Dates as YYYY-MM-DD worked out from "Now", numbers as digits, several labels comma-separated, a parent as its issue key. Put such a value in its field, not in the description.
+- fields: every other value the user gave that has its own Jira field, keyed by the field's name: as listed under "Fields this ticket can have" when given (then no other field exists: for anything else, say it can't be set), otherwise as Jira names it (Due date, Start date, Labels, Story point estimate, Parent, Fix versions). A deadline is the Due date. Dates as YYYY-MM-DD worked out from "Now", numbers as digits, several labels comma-separated, a parent as its issue key. Put such a value in its field, not in the description.
+- The description only describes the work. Never write a request to the app into it ("notify Roshan", "assign it to me", "set a deadline", "remind me Friday", "move it to Done"): use the matching field, comment or action. If nothing listed can do what they asked, say so plainly in the reply instead of writing it into the ticket.
 - comment: only when the user wants a comment on this ticket ("notify Roshan in the comments", "add a comment that QA should retest"): the comment's text, short, in their voice. It is posted right after the ticket is created, so never put it in the description.
 - mention: the one person to notify in that comment, by name as the user said it. Leave their name out of the comment's text: the app starts the comment with an @mention of them.
 - reasoning: one or two sentences on why this type and priority.
@@ -129,6 +130,7 @@ When proposing an action, put its values in "action":{"kind":...,"fields":{...}}
 - chat: chat (the person's name or the chat's topic), message
 - status (Jira): issue (its key, for example KAN-12), status (the status to move it to, for example Done), comment (optional: a comment added at the same time), mention (optional: one person to notify, as for a ticket)
 - comment (Jira): issue (its key), comment, mention (optional: one person to notify; leave their name out of the comment's text)
+- edit (Jira): issue (its key), then each field to change, keyed by its Jira name, with the new value. For example {"issue":"KAN-12","Due date":"2026-12-03","Priority":"High","Assignee":"me"}. Use it to change the due date, priority, assignee, labels, story points, start date, parent or summary of an issue that already exists. Not for its status (use status) or a comment (use comment). A draft not created yet is changed as a ticket instead.
 For several actions from one request ("a To Do task for each of my open Jira issues", "mark KAN-3 done and tick off its To Do task"), use "actions":[{"kind":...,"fields":{...}}, ...] (at most 10) instead of "action". The user confirms them all on one card.
 Write the full message text the user would send, in their voice, short and polite. Use only facts from the conversation; to tell someone about a ticket, include its key, title and link from "Tickets created recently" or "Open Jira issues". When they mean the person in "Email or chat in focus", use the address shown there. Leave out anything you do not know (for example a recipient they did not name) and the app will ask.
 
@@ -208,6 +210,12 @@ function parseAction(raw: unknown): ActionProposal | undefined {
   const a = (raw ?? {}) as Record<string, unknown>;
   if (!ACTION_KINDS.includes(a.kind as ActionKind)) return undefined;
   const given = (a.fields ?? {}) as Record<string, unknown>;
+  // A change to an issue's fields names them as Jira does ("Due date"), so they aren't a fixed list.
+  if (a.kind === 'edit') {
+    const { issue, ...changes } = given;
+    const key = str(issue, 40);
+    return { kind: 'edit', fields: { ...(key ? { issue: key } : {}), ...fieldMap(changes) } };
+  }
   const fields: Record<string, string> = {};
   for (const k of ACTION_FIELDS) {
     const v = str(typeof given[k] === 'number' ? String(given[k]) : given[k], LONG_FIELDS.has(k) ? 4000 : 200);
