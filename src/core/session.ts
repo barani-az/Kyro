@@ -173,6 +173,8 @@ export class Session {
   private issueCache?: { at: number; list: string[] };
   /** The email or chat last opened or drafted from, so "reply to them" has a target. */
   private lastSource?: SourceContent;
+  /** A screenshot that was only looked at, kept for one turn so "make a ticket for this" can attach it. */
+  private lookedAt?: string[];
   private lastQuestion?: Question;
   private lastCard?: CoreToUi;
   /** True while a draft came out of a conversation: then it is never created without the user saying so. */
@@ -369,6 +371,8 @@ export class Session {
           }
         : undefined;
     const advice = await this.consult(text, images, draft);
+    const lookedAt = this.lookedAt;
+    this.lookedAt = advice?.intent === 'answer' && images?.length ? images : undefined;
     if (advice) {
       const said: CoreToUi = {
         type: 'assistant',
@@ -409,7 +413,7 @@ export class Session {
       this.conversational = true;
       const proposed = toUnderstanding(advice.ticket, text);
       if (live) return [said, ...(await this.startFlow(live.request, live.conn, this.revise(live.qn.fields, proposed, text), undefined, images?.length ? [...(live.shots ?? []), ...images] : undefined))];
-      return [said, ...(await this.toTicketTool(text, proposed, undefined, images))];
+      return [said, ...(await this.toTicketTool(text, proposed, undefined, images?.length ? images : lookedAt))];
     }
     if (live && this.reasoning) {
       return [

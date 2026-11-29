@@ -127,6 +127,21 @@ describe('changing existing issues', () => {
     });
   });
 
+  it('only looks at a screenshot sent with no request, then attaches it to the ticket asked for next', async () => {
+    const { gw } = scripted([
+      { intent: 'answer', reply: 'The page shows a 404 for /dashboard. Want a ticket for it?', suggestions: ['Make a ticket for this'] },
+      { intent: 'ticket', reply: 'Drafted.', suggestions: [], ticket: { issuetype: 'Task', summary: 'Dashboard returns 404', project: 'KAN' } },
+    ]);
+    const s = session(gw);
+    const shot = `data:image/jpeg;base64,${Buffer.from('jpeg').toString('base64')}`;
+    expect(await s.handle({ type: 'submit', text: 'Here is a screenshot of what I see.', images: [shot] })).toEqual([
+      expect.objectContaining({ type: 'assistant', suggestions: ['Make a ticket for this'] }),
+    ]);
+    const asked = questionOf(await s.handle({ type: 'submit', text: 'Make a ticket for this' }));
+    expect(asked.field).toBe('project'); // a guessed project is confirmed first
+    expect(cardOf(await s.handle({ type: 'answer', choiceId: 'KAN' })).card.warnings).toContain('Also attaches the screenshot');
+  });
+
   it('moves an issue to Done and comments on it, on one card that says it changes a real issue', async () => {
     const { gw, calls } = scripted([
       { intent: 'action', reply: 'Moving KAN-3 to Done.', suggestions: [], action: { kind: 'status', fields: { issue: 'KAN-3', status: 'done', comment: 'The issue has been fixed in prior.' } } },
