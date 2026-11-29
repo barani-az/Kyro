@@ -134,10 +134,12 @@ describe('Ms365Connector', () => {
 
 describe('Ms365Connector sign-in', () => {
   it('comes back signed in from the browser sign-in', async () => {
-    const { connector } = await m365(true, { signedIn: false, login: 'browser' });
+    const { connector, fake } = await m365(true, { signedIn: false, login: 'browser' });
     expect(await connector.testConnection()).toMatchObject({ ok: false, needsReauth: true });
     expect(await connector.login(1000)).toEqual({ signedIn: 'priya@contoso.example' });
     expect(await connector.testConnection()).toEqual({ ok: true, actingAs: 'priya@contoso.example' });
+    // The account just signed in becomes the one every call uses (the server would keep an older one), once.
+    expect(fake.calls.filter((c) => c.name === 'select-account').map((c) => c.args)).toEqual([{ account: 'priya@contoso.example' }]);
   });
 
   it("reads the sign-in code and page out of Microsoft's device-code message", async () => {
@@ -433,7 +435,7 @@ describe('Microsoft 365 in the conversation', () => {
     expect(msgs[0]).toMatchObject({ type: 'assistant', text: expect.stringContaining("can't read Teams chats with a personal Microsoft account"), suggestions: ['Make a ticket from an email instead', '/connect'] });
     msgs = await session.handle({ type: 'submit', text: 'post it in the web channel' });
     expect(msgs).toEqual([expect.objectContaining({ type: 'assistant', text: expect.stringContaining("can't send Teams messages") })]);
-    expect(fake.calls.filter((c) => c.name !== 'verify-login')).toEqual([]); // nothing was asked of Microsoft
+    expect(fake.calls.filter((c) => c.name !== 'verify-login' && c.name !== 'select-account')).toEqual([]); // nothing was asked of Microsoft
   });
 
   it('says when nothing matches, or Microsoft 365 is not connected, without the model promising a list', async () => {

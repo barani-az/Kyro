@@ -93,6 +93,8 @@ export function createFakeMs365(state: FakeMs365State = { signedIn: true, login:
     if (WRITES.has(name) && a.confirm !== true) return fail('confirmation_required');
     const term = String(a.search ?? '').replace(/"/g, '').toLowerCase();
     switch (name) {
+      case 'select-account':
+        return ok({ message: `Selected account: ${a.account}` });
       case 'verify-login':
         return ok(state.signedIn ? { success: true, message: 'Login successful', userData: USER } : { success: false, message: 'No valid token found' });
       case 'login':

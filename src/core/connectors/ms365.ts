@@ -15,6 +15,9 @@ const PERSONAL_TOOLS = [
   'login',
   'logout',
   'verify-login',
+  // The server keeps every account ever signed in, and keeps using the first one selected: after signing in
+  // as someone else, this makes the new account the one every call uses.
+  'select-account',
   // Not used by the app, but its scope (User.Read) is: the server's sign-in check reads /me, and without
   // it every check gets 403, so a finished sign-in never counts as signed in.
   'get-current-user',
@@ -94,6 +97,7 @@ export class Ms365Connector implements Connector {
   };
   private tz: string;
   private me?: string;
+  private selected?: string;
   /** Emails and chats already shown or read, so a remembered id (e.g. the email a ticket came from) resolves. */
   private seen = new Map<string, Candidate & { link?: string }>();
 
@@ -152,6 +156,7 @@ export class Ms365Connector implements Connector {
     }
     if (r?.success === true) {
       this.me = r.userData?.displayName ?? this.me;
+      await this.useAccount(r.userData?.userPrincipalName);
       return { signedIn: r.userData?.userPrincipalName ?? r.userData?.displayName ?? 'you' };
     }
     throw new Error(typeof r?.error === 'string' ? r.error : (r?.message ?? 'Sign-in failed.'));
@@ -160,6 +165,14 @@ export class Ms365Connector implements Connector {
   async logout() {
     await this.call('logout');
     this.me = undefined;
+    this.selected = undefined;
+  }
+
+  /** Make the account the user signed in with the one every call uses. Once per account per run. */
+  private async useAccount(account?: string) {
+    if (!account || account === this.selected) return;
+    // A failure is logged by call(); the connection still works for whichever account the server has.
+    if (await this.call('select-account', { account }).then(() => true, () => false)) this.selected = account;
   }
 
   /** The signed-in user's name, so a 1:1 chat is labelled with the other person. */
@@ -181,6 +194,8 @@ export class Ms365Connector implements Connector {
         return { ok: false as const, error, needsReauth: true };
       }
       this.me = r.userData?.displayName ?? '';
+      // A sign-in with a code finishes in the server, so this check is where the app first sees the new account.
+      await this.useAccount(r.userData?.userPrincipalName);
       return { ok: true as const, actingAs: r.userData?.userPrincipalName ?? r.userData?.displayName ?? 'you' };
     } catch (e) {
       return { ok: false as const, error: (e as Error).message, needsReauth: true };
