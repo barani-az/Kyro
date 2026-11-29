@@ -688,9 +688,10 @@ export class Session {
     if (s.kind === 'batch') return this.confirmBatch();
     if (s.kind !== 'confirming') return [{ type: 'info', text: 'Nothing to confirm.' }];
     if (s.unresolved.length) return [{ type: 'error', message: 'Required values are missing, so this cannot be sent.' }];
-    const result = await executePlan(s.conn, s.plan, s.request, this.deps.audit);
+    // Settled before the write starts, so a second press (a double-click) while Jira works finds nothing to confirm.
     this.state = { kind: 'idle' };
     this.conversational = false;
+    const result = await executePlan(s.conn, s.plan, s.request, this.deps.audit);
     this.issueCache = undefined;
     if (!result.ok) return [{ type: 'result', ok: false, text: result.error }];
     // A new issue, not a change to one or a Microsoft 365 action: only it gets follow-ups and the email's files.

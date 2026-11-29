@@ -212,6 +212,16 @@ describe('Rovo through the questionnaire', () => {
     session = new Session({ connections: [{ id: 'rovo', name: 'Atlassian Rovo (live)', readOnly: false, connector: rovo }], audit });
   });
 
+  it('creates one issue when Confirm arrives twice at once (a double-click)', async () => {
+    await session.handle({ type: 'submit', text: 'Create a task for the billing export' });
+    await session.handle({ type: 'answer', choiceId: 'KAN' });
+    const [first, second] = await Promise.all([session.handle({ type: 'confirm' }), session.handle({ type: 'confirm' })]);
+    expect(first[0]).toMatchObject({ type: 'result', ok: true });
+    expect(second).toEqual([{ type: 'info', text: 'Nothing to confirm.' }]);
+    expect(fake.calls.filter((c) => c.name === 'createJiraIssue')).toHaveLength(1);
+    expect(audit.list()).toHaveLength(1);
+  });
+
   it('creates a task after one question, with a live-site warning on the card', async () => {
     let msgs = await session.handle({ type: 'submit', text: 'Create a task for the billing export' });
     const q = questionOf(msgs);

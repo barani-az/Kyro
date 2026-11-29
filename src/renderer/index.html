@@ -587,6 +587,7 @@ function renderCard(m) {
     const btn = el('button', { class: 'btn primary', type: 'button', text: btnText });
     const go = () => { clearPrompt(); echo('Create it'); send({ type: 'confirm' }); };
     const press = () => {
+      if (busy) return; // already sending: a double-click must not send twice
       if (!live || btn.dataset.armed) return go();
       btn.dataset.armed = '1'; btn.textContent = 'Press again to confirm';
       setTimeout(() => { delete btn.dataset.armed; btn.textContent = btnText; }, 4000);
