@@ -7,22 +7,116 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { fieldsToSchema, RovoJiraConnector } from '../src/core/connectors/rovo.js';
 import { AuditLog } from '../src/core/executor.js';
 import { Session, type CoreToUi } from '../src/core/session.js';
+import type { LlmCall, LlmGateway } from '../src/core/llm.js';
 import { CLOUD_ID, createFakeRovo, type FakeRovo, SITE } from './helpers/fakeRovo.js';
 
 let fake: FakeRovo;
 let rovo: RovoJiraConnector;
+let client: Client;
 
 beforeEach(async () => {
   fake = createFakeRovo();
   const [a, b] = InMemoryTransport.createLinkedPair();
   await fake.server.connect(b);
-  const client = new Client({ name: 'assistant', version: '0' });
+  client = new Client({ name: 'assistant', version: '0' });
   await client.connect(a);
   rovo = new RovoJiraConnector(client);
 });
 
 const questionOf = (msgs: CoreToUi[]) => (msgs.find((m) => m.type === 'question') as any)?.question;
 const cardOf = (msgs: CoreToUi[]) => msgs.find((m) => m.type === 'card') as Extract<CoreToUi, { type: 'card' }>;
+
+describe('changing existing issues', () => {
+  const scripted = (replies: unknown[]) => {
+    const calls: LlmCall[] = [];
+    let i = 0;
+    const gw: LlmGateway = { extractJson: async (o) => (calls.push(o), replies[Math.min(i++, replies.length - 1)]) };
+    return { gw, calls };
+  };
+  const session = (gw: LlmGateway) =>
+    new Session({
+      connections: [{ id: 'rovo', name: 'Atlassian Rovo (live)', readOnly: false, connector: rovo }],
+      audit: new AuditLog(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rovo-')), 'a.jsonl')),
+      llm: gw,
+    });
+
+  it('moves an issue to Done and comments on it, on one card that says it changes a real issue', async () => {
+    const { gw, calls } = scripted([
+      { intent: 'action', reply: 'Moving KAN-3 to Done.', suggestions: [], action: { kind: 'status', fields: { issue: 'KAN-3', status: 'done', comment: 'The issue has been fixed in prior.' } } },
+    ]);
+    const s = session(gw);
+    const msgs = await s.handle({ type: 'submit', text: 'mark KAN-3 as done and comment that it was fixed' });
+    // The model saw the user's open issues and the changes it may propose.
+    expect(calls[0].user).toContain(`Open Jira issues (yours, newest first):\n- KAN-3 Login page crashes on Safari [To Do] ${SITE}/browse/KAN-3`);
+    expect(calls[0].user).toContain('Jira actions: status, comment');
+    const card = cardOf(msgs);
+    expect(card.card).toMatchObject({ title: 'Change this issue?', button: 'Change status', guard: true, warnings: [`This changes a real issue on ${SITE}.`] });
+    expect(card.card.rows.map((r) => [r.title, r.value])).toEqual([
+      ['Action', 'Change the status'],
+      ['Issue', 'KAN-3 Login page crashes on Safari'],
+      ['Move to', 'Done'],
+      ['Comment', 'The issue has been fixed in prior.'],
+    ]);
+    expect(await s.handle({ type: 'confirm' })).toMatchObject([{ type: 'result', ok: true, text: 'KAN-3', url: `${SITE}/browse/KAN-3`, stamp: 'Status changed, comment added', suggestions: [] }]);
+    expect(fake.calls.filter((c) => c.name === 'transitionJiraIssue' || c.name === 'addOrEditJiraIssueComment').map((c) => c.args)).toEqual([
+      { cloudId: CLOUD_ID, issueIdOrKey: 'KAN-3', transitionId: '31' },
+      { cloudId: CLOUD_ID, issueIdOrKey: 'KAN-3', commentBody: 'The issue has been fixed in prior.' },
+    ]);
+  });
+
+  it('asks which status when the one named is not a move this issue can make', async () => {
+    const { gw } = scripted([{ intent: 'action', reply: 'ok', suggestions: [], action: { kind: 'status', fields: { issue: 'KAN-3', status: 'Archived' } } }]);
+    const q = questionOf(await session(gw).handle({ type: 'submit', text: 'archive KAN-3' }));
+    expect(q).toMatchObject({ field: 'status', source: 5 });
+    expect(q.choices.map((c: any) => c.label)).toEqual(['To Do', 'In Progress', 'Done']);
+  });
+
+  it('finds issues by key or by words, and nothing for a key that does not exist', async () => {
+    expect((await rovo.lookup('issue', 'kan-4')).map((c) => c.label)).toEqual(['KAN-4 Update the onboarding checklist']);
+    expect((await rovo.lookup('issue', 'onboarding')).map((c) => c.id)).toEqual(['KAN-4']);
+    expect(await rovo.lookup('issue', 'KAN-999')).toEqual([]);
+  });
+
+  it('assigns to the signed-in user for "me" or "myself", not to someone called Me', async () => {
+    for (const q of ['me', 'myself', 'Me']) expect(await rovo.lookup('user', q)).toEqual([{ id: 'me', label: 'Priya Nair', detail: 'you' }]);
+    expect(fake.calls.some((c) => c.name === 'lookupJiraAccountId')).toBe(false);
+  });
+});
+
+describe('attach', () => {
+  const file = { id: 'att-1', name: 'safari-error.png', contentType: 'image/png', size: 3 };
+  const recording = () => {
+    const sent: { url: string; init: RequestInit }[] = [];
+    const fetcher = (async (url: string, init: RequestInit) => {
+      sent.push({ url, init });
+      return new Response(JSON.stringify({ data: { id: 'file-9' } }), { status: 201 });
+    }) as unknown as typeof fetch;
+    return { sent, fetcher };
+  };
+
+  it("uploads the bytes to the address Rovo gives, with its headers, then attaches the file id", async () => {
+    const { sent, fetcher } = recording();
+    await new RovoJiraConnector(client, { fetch: fetcher }).attach('KAN-1', file, Buffer.from('png'));
+    expect(sent).toHaveLength(1);
+    expect(sent[0].url).toBe('https://api.media.atlassian.com/file/binary?collection=upload-user-collection--1&name=safari-error.png');
+    expect(sent[0].init).toMatchObject({
+      method: 'POST',
+      headers: { 'Content-Type': 'image/png', Accept: 'application/json', Authorization: 'Bearer media-token', 'X-Client-Id': 'client-1' },
+    });
+    expect(Buffer.from(sent[0].init.body as Uint8Array).toString()).toBe('png');
+    const uploads = fake.calls.filter((c) => c.name === 'uploadAttachmentToJiraIssue').map((c) => c.args);
+    expect(uploads).toEqual([
+      { cloudId: CLOUD_ID, issueIdOrKey: 'KAN-1', filePath: '/attachments/safari-error.png' },
+      { cloudId: CLOUD_ID, issueIdOrKey: 'KAN-1', fileId: 'file-9' },
+    ]);
+  });
+
+  it("refuses to send the file anywhere but Atlassian's media service", async () => {
+    const { sent, fetcher } = recording();
+    await expect(new RovoJiraConnector(client, { fetch: fetcher }).attach('EVIL-1', file, Buffer.from('png'))).rejects.toThrow('Jira did not give an upload address');
+    expect(sent).toEqual([]);
+  });
+});
 
 describe('fieldsToSchema', () => {
   it('keeps required fields and the optional ones we can ask about, and drops the rest', () => {
@@ -66,7 +160,10 @@ describe('RovoJiraConnector', () => {
   });
 
   it('asks only project and issue type until both are known, then builds the schema from the real field list', async () => {
-    expect(Object.keys((await rovo.getSchema({})).properties)).toEqual(['project', 'issuetype']);
+    // `action` is optional: it is set only for a change to an existing issue, never asked for a new one.
+    const first = await rovo.getSchema({});
+    expect(Object.keys(first.properties)).toEqual(['action', 'project', 'issuetype']);
+    expect(first.required).toEqual(['project', 'issuetype']);
     const task = await rovo.getSchema({ project: 'KAN', issuetype: 'Task' });
     expect(task.required).toEqual(['project', 'issuetype', 'summary']);
     expect(task.properties.priority).toBeUndefined(); // this project has no priority field

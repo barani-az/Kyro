@@ -68,6 +68,29 @@ describe('parseAdvice', () => {
     expect(a?.suggestions).toEqual(['Assign this to me', 'Change priority']);
   });
 
+  it('takes several actions from one answer, drops an unknown kind, and keeps a single action as before', () => {
+    const many = parseAdvice({
+      intent: 'action',
+      reply: 'Closing it out.',
+      suggestions: [],
+      actions: [
+        { kind: 'status', fields: { issue: 'KAN-3', status: 'Done', comment: 'Fixed.' } },
+        { kind: 'launch-rocket', fields: {} },
+        { kind: 'complete', fields: { todo: 'KAN-3' } },
+        { kind: 'task', fields: { task: 'KAN-4 Update the checklist' } }, // a title the model put under "task"
+      ],
+    });
+    expect(many?.actions).toEqual([
+      { kind: 'status', fields: { issue: 'KAN-3', status: 'Done', comment: 'Fixed.' } },
+      { kind: 'complete', fields: { todo: 'KAN-3' } },
+      { kind: 'task', fields: { title: 'KAN-4 Update the checklist' } },
+    ]);
+    expect(many?.action).toEqual(many?.actions?.[0]);
+    const one = parseAdvice({ intent: 'action', reply: 'ok', suggestions: [], action: { kind: 'comment', fields: { issue: 'KAN-3', comment: 'Looking.' } } });
+    expect(one?.actions).toBeUndefined();
+    expect(one?.action).toEqual({ kind: 'comment', fields: { issue: 'KAN-3', comment: 'Looking.' } });
+  });
+
   it('rejects an unknown intent, a missing reply, and a ticket with no title', () => {
     expect(parseAdvice({ intent: 'dance', reply: 'x' })).toBeUndefined();
     expect(parseAdvice({ intent: 'answer' })).toBeUndefined();

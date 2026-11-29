@@ -1,4 +1,5 @@
 import {
+  type ActionKind,
   actionUnderstanding,
   type Advice,
   advise,
@@ -8,6 +9,7 @@ import {
   type TicketProposal,
   toUnderstanding,
   type Turn,
+  JIRA_ACTIONS,
 } from './advisor.js';
 import type { Connection, SourceContent } from './connectors/contract.js';
 import { type AuditLog, buildPlan, executePlan, type Plan } from './executor.js';
@@ -16,7 +18,7 @@ import { clip, log } from './log.js';
 import { matchAnswer } from './matcher.js';
 import { Questionnaire, type Profile } from './questionnaire.js';
 import { route } from './router.js';
-import type { Candidate, ConfirmationCard, Fields, Question, Understanding } from './types.js';
+import type { Candidate, ConfirmationCard, Fields, HintedField, Question, Understanding } from './types.js';
 import { understand } from './understand.js';
 
 export type UiToCore =
@@ -115,10 +117,23 @@ export function signInError(e: unknown): string {
   return `Could not connect: ${m}`;
 }
 
+/** One action of several asked for at once. `answers` are what the user gave when this one asked. */
+interface BatchItem {
+  conn: Connection;
+  u: Understanding;
+  answers: Record<string, HintedField>;
+}
+
 type State =
   | { kind: 'idle' }
+  /**
+   * Several actions from one request ("a To Do task for each issue"), settled one by one and confirmed on one card.
+   * `shared` holds answers to values an item was missing, keyed "kind:field", reused by its siblings.
+   */
+  | { kind: 'batch'; request: string; items: BatchItem[]; shared: Record<string, HintedField>; asking?: { item: BatchItem; qn: Questionnaire; field: string }; plans?: { conn: Connection; plan: Plan }[] }
   | { kind: 'tool'; request: string; understanding: Understanding; candidates: Candidate[]; source?: SourceContent }
-  | { kind: 'source'; request: string; from: SourceRequest['kind']; conn: Connection; candidates: Candidate[] }
+  | { kind: 'source'; request: string; from: SourceRequest['kind']; conn: Connection; candidates: Candidate[]; then: 'ticket' | 'open' }
+  | { kind: 'opened'; request: string; conn: Connection; content: SourceContent; candidates: Candidate[] }
   | { kind: 'asking'; request: string; conn: Connection; qn: Questionnaire; source?: SourceContent }
   | { kind: 'confirming'; request: string; conn: Connection; qn: Questionnaire; plan: Plan; unresolved: string[]; source?: SourceContent }
   | { kind: 'connect'; step: 'tool' | 'account' | 'retry' | 'manage'; tool?: ConnectTool; work?: boolean; choices: Candidate[]; connected?: ConnectTool[] }
@@ -143,6 +158,9 @@ export interface SessionDeps {
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
+/** The action an understanding is for ("task", "status", …), if it is one. */
+const a0 = (u: Understanding) => u.fields.action?.value;
+const fileSize = (bytes: number) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
 
 /** The whole conversation flow. No UI code: it takes typed messages in and returns typed messages out. */
 export class Session {
@@ -151,7 +169,9 @@ export class Session {
   /** The conversation so far, so a follow-up like "make it high priority" has something to refer to. */
   private history: Turn[] = [];
   private projects?: { at: number; list: string[] };
-  /** The email or chat the last ticket was drafted from, so "reply to them" has a target. */
+  /** The user's open Jira issues as the reasoning step sees them; dropped after any write. */
+  private issueCache?: { at: number; list: string[] };
+  /** The email or chat last opened or drafted from, so "reply to them" has a target. */
   private lastSource?: SourceContent;
   private lastQuestion?: Question;
   private lastCard?: CoreToUi;
@@ -168,7 +188,28 @@ export class Session {
     return this.deps.connections.find((c) => c.connector.manifest.type === 'ms365');
   }
   private m365Actions(): string[] {
-    return (this.m365()?.connector as { actions?: () => string[] } | undefined)?.actions?.() ?? [];
+    return this.m365()?.connector.actions?.() ?? [];
+  }
+  /** The connection that does an action: Jira for changes to an issue, Microsoft 365 for the rest. */
+  private connFor(kind: ActionKind) {
+    if (!JIRA_ACTIONS.includes(kind)) return this.m365();
+    return this.deps.connections.find((c) => c.connector.manifest.type !== 'ms365' && c.connector.actions?.().includes(kind));
+  }
+
+  /** The user's open Jira issues, for the reasoning step. Kept two minutes, and dropped after any write. */
+  private async openIssues(): Promise<string[]> {
+    const now = Date.now();
+    if (this.issueCache && now - this.issueCache.at < 2 * 60_000) return this.issueCache.list;
+    const list: string[] = [];
+    for (const c of this.deps.connections) {
+      try {
+        for (const i of (await c.connector.openIssues?.()) ?? []) list.push(`${i.key} ${i.summary} [${i.status}] ${i.url}`);
+      } catch {
+        /* an unhealthy connection simply contributes nothing */
+      }
+    }
+    this.issueCache = { at: now, list };
+    return list;
   }
 
   /** What the reasoning step may know: the connected tools, their real projects, and recent tickets. */
@@ -195,6 +236,8 @@ export class Session {
       });
     const d = new Date();
     const src = this.lastSource;
+    // The sender's address too, so "invite them" or "email them" has a recipient without asking.
+    const sender = src?.fromAddress && src.fromAddress !== src.from ? `${src.from} <${src.fromAddress}>` : src?.from;
     return {
       today: d.toISOString().slice(0, 10),
       now: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}, ${d.toLocaleDateString('en-US', { weekday: 'long' })}`,
@@ -202,7 +245,9 @@ export class Session {
       projects: this.projects.list,
       recent,
       actions: this.m365Actions(),
-      source: src ? `the ${src.kind} "${src.title}" from ${src.from}` : undefined,
+      jiraActions: [...new Set(this.deps.connections.filter((c) => c.connector.manifest.type !== 'ms365').flatMap((c) => c.connector.actions?.() ?? []))],
+      issues: await this.openIssues(),
+      source: src ? `the ${src.kind} "${src.title}" from ${sender}` : undefined,
     };
   }
 
@@ -263,6 +308,10 @@ export class Session {
   private repeatPrompt(): CoreToUi[] {
     if (this.state.kind === 'asking' && this.lastQuestion) return [{ type: 'question', question: this.lastQuestion }];
     if (this.state.kind === 'confirming' && this.lastCard) return [this.lastCard];
+    if (this.state.kind === 'batch') {
+      if (this.state.plans && this.lastCard) return [this.lastCard];
+      if (this.state.asking && this.lastQuestion) return [{ type: 'question', question: this.lastQuestion }];
+    }
     return [];
   }
 
@@ -294,6 +343,10 @@ export class Session {
       if (CANCEL.test(text) || (live.kind === 'confirming' && NO.test(text))) return this.drop();
       if (live.kind === 'confirming' && YES.test(text)) return this.confirm();
     }
+    if (this.state.kind === 'batch' && !images?.length) {
+      if (CANCEL.test(text) || NO.test(text)) return this.drop();
+      if (this.state.plans && YES.test(text)) return this.confirm();
+    }
     if (!images?.length && (GREETING.test(text) || THANKS.test(text))) {
       const reply = THANKS.test(text) ? "You're welcome." : 'Hi. Tell me what you need: a problem, a task or a question.';
       return [{ type: 'assistant', text: reply }, ...this.repeatPrompt()];
@@ -321,17 +374,26 @@ export class Session {
         ...(advice.intent === 'screenshot' && !images?.length ? { action: 'screenshot' as const } : {}),
       };
       if (advice.intent === 'action' && advice.action) {
-        const conn = this.m365();
-        if (!conn) return [NOT_CONNECTED];
-        // The model may plan a Teams message that this account can't send: say so instead of its plan.
-        if (!this.m365Actions().includes(advice.action.kind)) return [TEAMS_NEEDS_WORK_ACCOUNT];
+        // Each action goes to the tool that does it. Nothing starts unless every one of them can.
+        const items: BatchItem[] = [];
+        for (const a of advice.actions ?? [advice.action]) {
+          const conn = this.connFor(a.kind);
+          if (!conn) return [JIRA_ACTIONS.includes(a.kind) ? NO_JIRA : NOT_CONNECTED];
+          // The model may plan a Teams message that this account can't send: say so instead of its plan.
+          if (conn === this.m365() && !this.m365Actions().includes(a.kind)) return [TEAMS_NEEDS_WORK_ACCOUNT];
+          items.push({ conn, u: actionUnderstanding(a), answers: {} });
+        }
         this.conversational = true;
-        const proposed = actionUnderstanding(advice.action);
-        // Changing a message being drafted keeps what was settled, like a ticket draft.
-        if (live && live.conn === conn) return [said, ...(await this.startFlow(live.request, conn, this.revise(live.qn.fields, proposed, text)))];
-        return [said, ...(await this.startFlow(text, conn, proposed))];
+        if (items.length > 1) {
+          this.state = { kind: 'batch', request: text, items, shared: {} };
+          return [said, ...(await this.resolveBatch())];
+        }
+        const { conn, u } = items[0];
+        // Changing a message being drafted keeps what was settled, like a ticket draft; a different action starts afresh.
+        if (live && live.conn === conn && live.qn.fields.action?.id === a0(u)) return [said, ...(await this.startFlow(live.request, conn, this.revise(live.qn.fields, u, text)))];
+        return [said, ...(await this.startFlow(text, conn, u))];
       }
-      if (advice.intent === 'ticket' && advice.from) return this.askSource(text, advice.from, said);
+      if (advice.from) return this.askSource(text, advice.from, said, advice.intent === 'ticket' ? 'ticket' : 'open');
       if (advice.intent !== 'ticket' || !advice.ticket) {
         // Chatting about a draft leaves it where it was.
         if (live) return [said, ...this.repeatPrompt()];
@@ -378,12 +440,12 @@ export class Session {
     return { type: 'question', question: { id, source: 1, blocking: true, field, text, choices, allowFreeText: true } };
   }
 
-  /** "Make a ticket from Priya's email": list the matching emails or chats to pick from. */
   /**
-   * The model's reply ("select the chat below") is shown only when there is a list to pick from. When there
+   * "Check mails from Priya" or "make a ticket from Priya's email": list the matching emails or chats to pick
+   * from. `then` is what picking one does: open it, or draft a ticket from it. The model's reply ("select the chat below") is shown only when there is a list to pick from. When there
    * is not, a plain explanation with a next step replaces it, so the window never promises what can't happen.
    */
-  private async askSource(request: string, from: SourceRequest, said?: CoreToUi): Promise<CoreToUi[]> {
+  private async askSource(request: string, from: SourceRequest, said?: CoreToUi, then: 'ticket' | 'open' = 'ticket'): Promise<CoreToUi[]> {
     const conn = this.m365();
     const noun = from.kind === 'email' ? 'emails' : 'chats';
     if (!conn) return [NOT_CONNECTED];
@@ -393,16 +455,40 @@ export class Session {
       const words = from.kind === 'email' ? "the sender's name or a word from the subject" : "a person's name or the chat's topic";
       return [{ type: 'assistant', text: `I couldn't find any ${noun} matching "${from.query}". Try again with ${words}.` }];
     }
-    this.state = { kind: 'source', request, from: from.kind, conn, candidates };
+    this.state = { kind: 'source', request, from: from.kind, conn, candidates, then };
     return [...(said ? [said] : []), this.pickQuestion('source', '__source', from.kind === 'email' ? 'Which email?' : 'Which chat?', candidates)];
   }
 
-  /** Read the picked email or chat, draft a ticket from it, and continue to the ticket tool. */
-  private async fromSource(request: string, conn: Connection, kind: SourceRequest['kind'], id: string): Promise<CoreToUi[]> {
-    const content = await conn.connector.read!(kind, id);
+  /** Show the picked email or chat, then offer what to do with it. Nothing reaches the model until one is chosen. */
+  private openSource(request: string, conn: Connection, content: SourceContent): CoreToUi[] {
+    this.lastSource = content;
+    const acts = this.m365Actions();
+    const choices: Candidate[] = [{ id: 'ticket', label: 'Make a ticket from it' }];
+    if (content.kind === 'email' && acts.includes('reply')) choices.push({ id: 'reply', label: 'Reply' });
+    if (content.kind === 'chat' && acts.includes('chat')) choices.push({ id: 'chat', label: 'Reply in the chat' });
+    this.state = { kind: 'opened', request, conn, content, candidates: choices };
+    this.history.push({ role: 'assistant', text: `Showed the ${content.kind} "${content.title}" from ${content.from}.` });
+    const head = content.kind === 'email' ? `From: ${content.fromAddress && content.fromAddress !== content.from ? `${content.from} <${content.fromAddress}>` : content.from}\nSubject: ${content.title}` : `Chat: ${content.title}`;
+    // An email reads from the top; a chat transcript's latest messages are at the end.
+    const MAX = 1000;
+    const text = content.text.length <= MAX ? content.text : content.kind === 'email' ? `${content.text.slice(0, MAX)}…` : `…${content.text.slice(-MAX)}`;
+    const extras = [
+      content.files?.length ? `Attachments: ${content.files.map((f) => `${f.name} (${fileSize(f.size)})`).join(', ')}` : '',
+      content.links?.length ? `Links: ${content.links.length}` : '',
+    ].filter(Boolean);
+    return [
+      { type: 'assistant', text: `${head}\n\n${text}${extras.length ? `\n\n${extras.join('\n')}` : ''}` },
+      this.pickQuestion('opened', '__opened', 'What would you like to do with it?', choices),
+    ];
+  }
+
+  /** Draft a ticket from the picked email or chat, and continue to the ticket tool. */
+  private async fromSource(request: string, content: SourceContent): Promise<CoreToUi[]> {
+    const kind = content.kind;
     this.lastSource = content;
     const out: CoreToUi[] = [];
-    const advice = await this.consult(`Draft a ticket from this ${kind}.`, undefined, undefined, content);
+    // What they asked ("…and assign it to me") goes along, not just "draft a ticket".
+    const advice = await this.consult(`Draft a ticket from this ${kind}. What the user asked: ${request}`, undefined, undefined, content);
     let proposal: TicketProposal;
     if (advice?.intent === 'ticket' && advice.ticket) {
       this.conversational = true;
@@ -412,8 +498,9 @@ export class Session {
       // No model (or it failed): the subject becomes the title and the text the description.
       proposal = { summary: content.title.slice(0, 80), description: content.text.slice(0, 1500) };
     }
-    const origin = `${kind === 'email' ? 'Email' : 'Teams chat'} from ${content.from}${content.link ? `: ${content.link}` : ''}`;
-    proposal = { ...proposal, description: `${proposal.description ? `${proposal.description}\n\n` : ''}Source: ${origin}` };
+    // The email's links are listed as they are, not left to the model. Its files are attached once the ticket exists.
+    const links = (content.links ?? []).filter((l) => !proposal.description?.includes(l));
+    if (links.length) proposal = { ...proposal, description: `${proposal.description ? `${proposal.description}\n\n` : ''}## Links\n${links.map((l) => `- ${l}`).join('\n')}` };
     return [...out, ...(await this.toTicketTool(request, toUnderstanding(proposal, request), content))];
   }
 
@@ -477,15 +564,46 @@ export class Session {
       if (!chosen) return [{ type: 'info', text: 'Please pick one of the listed options.' }];
       return this.onConnectChoice(s, chosen.id);
     }
-    if (s.kind === 'tool' || s.kind === 'source') {
+    if (s.kind === 'batch') {
+      if (!s.asking) return msg.text ? this.submit(msg.text) : [{ type: 'info', text: 'Confirm or cancel the card first.' }];
+      const { item, qn, field } = s.asking;
+      await qn.answer(msg);
+      const v = qn.fields[field];
+      if (!v) {
+        const again = await qn.next(); // a value that didn't fit is asked again
+        if (again !== 'done' && again.field === field) return [{ type: 'question', question: (this.lastQuestion = again) }];
+        this.state = { kind: 'idle' };
+        return [{ type: 'info', text: 'Stopped without that value. Nothing was changed.' }];
+      }
+      const hint = { value: v.label, confidence: 0.95 };
+      item.answers[field] = hint;
+      // A pick the item was missing (which To Do list) holds for its siblings too. A corrected value, or typed
+      // text such as a title, belongs to this item only.
+      const kind = a0(item.u) ?? '';
+      if (!item.u.fields[field] && this.lastQuestion?.choices.length) s.shared[`${kind}:${field}`] = hint;
+      s.asking = undefined;
+      return this.resolveBatch();
+    }
+    if (s.kind === 'tool' || s.kind === 'source' || s.kind === 'opened') {
       const chosen =
         s.candidates.find((c) => c.id === msg.choiceId) ??
         (() => {
           const m = matchAnswer(msg.text ?? '', s.candidates);
           return m.kind === 'one' ? m.matches[0] : undefined;
         })();
+      // With an email open, anything typed ("reply that I'll look at it today") goes to the model, the email in focus.
+      if (!chosen && s.kind === 'opened' && msg.text) return this.submit(msg.text);
       if (!chosen) return [{ type: 'info', text: s.kind === 'tool' ? 'Please pick one of the listed tools.' : 'Please pick one of the listed items.' }];
-      if (s.kind === 'source') return this.fromSource(s.request, s.conn, s.from, chosen.id);
+      if (s.kind === 'source') {
+        const content = await s.conn.connector.read!(s.from, chosen.id);
+        return s.then === 'open' ? this.openSource(s.request, s.conn, content) : this.fromSource(s.request, content);
+      }
+      if (s.kind === 'opened') {
+        this.state = { kind: 'idle' };
+        if (chosen.id === 'ticket') return this.fromSource(s.request, s.content);
+        // The reply is aimed at the open email or chat (aimAtSource); the questionnaire asks for the message.
+        return this.startFlow(s.request, s.conn, actionUnderstanding({ kind: chosen.id as 'reply' | 'chat', fields: {} }));
+      }
       const conn = this.deps.connections.find((c) => c.id === chosen.id)!;
       return this.startFlow(s.request, conn, s.understanding, s.source);
     }
@@ -524,9 +642,11 @@ export class Session {
       return [{ type: 'info', text: `Creating on ${conn.name}: ${summary}` }, ...(await this.confirm())];
     }
     const titles = unresolved.map((k) => String(schema.properties?.[k]?.title ?? k));
+    const files = conn.connector.attach ? (source?.files ?? []) : [];
+    const note = files.length ? `Also attaches ${files.length === 1 ? 'the file' : `${files.length} files`} from the email: ${files.map((f) => f.name).join(', ')}` : '';
     this.lastCard = {
       type: 'card',
-      card: plan.card,
+      card: note ? { ...plan.card, warnings: [...plan.card.warnings, note] } : plan.card,
       canConfirm: unresolved.length === 0 && plan.errors.length === 0 && !conn.readOnly,
       unresolved: titles,
       options: unresolved.length ? ['answer-one', 'save-draft'] : [],
@@ -535,17 +655,48 @@ export class Session {
     return [this.lastCard];
   }
 
+  /**
+   * Settle every item of a batch. A value one is missing or got wrong is asked about that item; a missing one
+   * is then reused by its siblings of the same kind, so "which To Do list?" is asked once, not once per task.
+   */
+  private async resolveBatch(): Promise<CoreToUi[]> {
+    const s = this.state;
+    if (s.kind !== 'batch') return [];
+    const plans: { conn: Connection; plan: Plan }[] = [];
+    for (const item of s.items) {
+      const kind = a0(item.u) ?? '';
+      if (item.conn.connector.manifest.type === 'ms365') this.aimAtSource(item.u);
+      const shared = Object.fromEntries(Object.entries(s.shared).filter(([k]) => k.startsWith(`${kind}:`)).map(([k, v]) => [k.slice(kind.length + 1), v]));
+      const qn = new Questionnaire(item.conn, { ...item.u, fields: { ...shared, ...item.u.fields, ...item.answers } }, this.deps.profile ?? 'guided', this.deps.prefs ?? {});
+      const next = await qn.next();
+      if (next !== 'done') {
+        s.asking = { item, qn, field: next.field };
+        const siblings = s.items.filter((i) => a0(i.u) === kind && !i.u.fields[next.field]).length;
+        const shared = siblings > 1 && !item.u.fields[next.field] && next.choices.length > 0;
+        this.lastQuestion = shared ? { ...next, text: `${next.text} (for all ${siblings})` } : next;
+        return [{ type: 'question', question: this.lastQuestion }];
+      }
+      plans.push({ conn: item.conn, plan: buildPlan(item.conn, qn.fields, await qn.schema()) });
+    }
+    s.plans = plans;
+    this.lastCard = batchCard(plans);
+    return [this.lastCard];
+  }
+
   private async confirm(): Promise<CoreToUi[]> {
     const s = this.state;
+    if (s.kind === 'batch') return this.confirmBatch();
     if (s.kind !== 'confirming') return [{ type: 'info', text: 'Nothing to confirm.' }];
     if (s.unresolved.length) return [{ type: 'error', message: 'Required values are missing, so this cannot be sent.' }];
     const result = await executePlan(s.conn, s.plan, s.request, this.deps.audit);
     this.state = { kind: 'idle' };
     this.conversational = false;
+    this.issueCache = undefined;
     if (!result.ok) return [{ type: 'result', ok: false, text: result.error }];
-    const ticket = s.conn.connector.manifest.type !== 'ms365';
-    // Remember what was made, so "add a comment to that one" has something to refer to.
-    if (result.ok) this.history.push({ role: 'assistant', text: `Created ${result.id}: ${s.plan.step.params.summary ?? ''}` });
+    // A new issue, not a change to one or a Microsoft 365 action: only it gets follow-ups and the email's files.
+    const ticket = s.conn.connector.manifest.type !== 'ms365' && !s.plan.step.params.action;
+    // Remember what was done, so "add a comment to that one" or "tell them about the meeting" has something to refer to.
+    this.history.push({ role: 'assistant', text: ticket ? `Created ${result.id}: ${s.plan.step.params.summary ?? ''}` : `${result.stamp ?? 'Done'}: ${result.id}` });
     return [
       {
         type: 'result',
@@ -556,6 +707,43 @@ export class Session {
         linkText: result.linkText,
         suggestions: ticket ? this.followUps(result.id, s.source) : [],
       },
+      ...(ticket && s.source?.files?.length ? await this.copyFiles(s.conn, result.id, s.source) : []),
+    ];
+  }
+
+  /** Run every action of a confirmed batch, in order. One failing doesn't stop the rest; each is reported. */
+  private async confirmBatch(): Promise<CoreToUi[]> {
+    const s = this.state;
+    if (s.kind !== 'batch' || !s.plans) return [{ type: 'info', text: 'Nothing to confirm yet.' }];
+    this.state = { kind: 'idle' };
+    this.conversational = false;
+    this.issueCache = undefined;
+    const out: CoreToUi[] = [];
+    for (const { conn, plan } of s.plans) {
+      const r = await executePlan(conn, plan, s.request, this.deps.audit);
+      this.history.push({ role: 'assistant', text: r.ok ? `${r.stamp ?? 'Created'}: ${r.id}` : `Failed: ${r.error}` });
+      out.push(r.ok ? { type: 'result', ok: true, text: r.stamp ? r.id : `Created ${r.id}`, url: r.url || undefined, stamp: r.stamp, linkText: r.linkText } : { type: 'result', ok: false, text: r.error });
+    }
+    return out;
+  }
+
+  /** Copy an email's files onto the ticket made from it. A file that fails is named; the ticket stays as it is. */
+  private async copyFiles(conn: Connection, key: string, source: SourceContent): Promise<CoreToUi[]> {
+    const from = this.m365()?.connector;
+    if (!conn.connector.attach || !from?.download) return [];
+    const done: string[] = [];
+    const failed: string[] = [];
+    for (const file of source.files ?? []) {
+      try {
+        await conn.connector.attach(key, file, await from.download(source, file));
+        done.push(file.name);
+      } catch (e) {
+        failed.push(`${file.name} (${(e as Error).message})`);
+      }
+    }
+    return [
+      ...(done.length ? [{ type: 'info' as const, text: `Attached from the email: ${done.join(', ')}` }] : []),
+      ...(failed.length ? [{ type: 'error' as const, message: `Couldn't attach from the email: ${failed.join('; ')}` }] : []),
     ];
   }
 
@@ -713,6 +901,37 @@ function describeIn(m: UiToCore): string {
     default:
       return m.type;
   }
+}
+
+/** One card for several actions: the rows they share once, then a line per item. */
+function batchCard(plans: { conn: Connection; plan: Plan }[]): CoreToUi {
+  const cards = plans.map((p) => p.plan.card);
+  const n = cards.length;
+  const valueOf = (c: ConfirmationCard, field: string) => c.rows.find((r) => r.field === field)?.value;
+  const shared = cards[0].rows.filter((r) => cards.every((c) => valueOf(c, r.field) === r.value));
+  const isShared = (field: string) => shared.some((r) => r.field === field);
+  const sameKind = new Set(cards.map((c) => c.title)).size === 1;
+  return {
+    type: 'card',
+    card: {
+      title: sameKind && cards[0].many ? cards[0].many.replace('{n}', String(n)) : `Do these ${n} things?`,
+      connectionName: [...new Set(plans.map((p) => p.conn.name))].join(' and '),
+      rows: [
+        ...shared,
+        ...cards.map((c, i) => {
+          const own = c.rows.filter((r) => !isShared(r.field));
+          return { field: `item${i + 1}`, title: sameKind ? String(i + 1) : c.title.replace(/\?$/, ''), value: own.map((r) => r.value).join(' · '), assumed: own.some((r) => r.assumed) };
+        }),
+      ],
+      warnings: [...new Set(cards.flatMap((c) => c.warnings))],
+      button: sameKind ? `${cards[0].button} (${n})` : `Do all ${n}`,
+      guard: cards.some((c) => c.guard),
+    },
+    canConfirm: plans.every((p) => !p.plan.errors.length && !p.conn.readOnly),
+    unresolved: [],
+    options: [],
+    errors: [...new Set(plans.flatMap((p) => p.plan.errors))],
+  };
 }
 
 function describeOut(m: CoreToUi): string {

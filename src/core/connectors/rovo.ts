@@ -1,7 +1,7 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Candidate, ExecResult, JsonSchema, PlanStep } from '../types.js';
 import { mcpFailure, timed } from '../log.js';
-import type { Connector } from './contract.js';
+import type { Connector, IssueSummary, SourceFile } from './contract.js';
 
 /**
  * Connector for Atlassian's official Rovo MCP server. Unlike a generic MCP connection it knows
@@ -48,13 +48,23 @@ export function fieldsToSchema(fields: RovoField[]): { properties: Record<string
   return { properties, required };
 }
 
+/** Changes to an existing issue, besides creating one. */
+const UPDATES = [
+  { id: 'status', label: 'Change the status' },
+  { id: 'comment', label: 'Add a comment' },
+];
+const ACTION: JsonSchema = { type: 'string', title: 'Action', 'x-lookup': 'action' };
+const ISSUE_KEY = /^[A-Z][A-Z0-9]+-\d+$/i;
+/** "assign it to me": the signed-in user, not a search for someone called "me". */
+const ME = /^(me|myself|i|to me|my ?self)$/i;
+
 export class RovoJiraConnector implements Connector {
   manifest: Connector['manifest'] = { type: 'rovo', keywords: ['rovo', 'atlassian'], idPatterns: [] };
   private site?: { cloudId: string; url: string };
   private typeIds = new Map<string, string>(); // "PROJ/TypeName" -> issue type id
   private meta = new Map<string, RovoField[]>(); // "PROJ/TypeName" -> fields
 
-  constructor(private client: Client, private opts: { cloudId?: string } = {}) {}
+  constructor(private client: Client, private opts: { cloudId?: string; fetch?: typeof fetch } = {}) {}
 
   private async call(name: string, args: Record<string, unknown> = {}): Promise<any> {
     const res = await timed('rovo', name, () => this.client.callTool({ name, arguments: args }), { args, failed: mcpFailure });
@@ -102,10 +112,17 @@ export class RovoJiraConnector implements Connector {
     return list;
   }
 
+  actions() {
+    return UPDATES.map((u) => u.id);
+  }
+
   async getSchema(ctx: Record<string, string>): Promise<JsonSchema> {
+    if (ctx.action === 'status' || ctx.action === 'comment') return this.updateSchema(ctx.action);
     const base = {
       type: 'object',
       properties: {
+        // Optional and first: only a change to an existing issue sets it; a new issue never asks for it.
+        action: ACTION,
         project: { type: 'string', title: 'Project', 'x-lookup': 'project' },
         issuetype: { type: 'string', title: 'Issue type', 'x-lookup': 'issuetype' },
       } as Record<string, JsonSchema>,
@@ -136,11 +153,63 @@ export class RovoJiraConnector implements Connector {
     };
   }
 
+  /** Change an issue's status (optionally with a comment), or comment on it. */
+  private async updateSchema(action: 'status' | 'comment'): Promise<JsonSchema> {
+    const site = await this.ensureSite();
+    const properties: Record<string, JsonSchema> = {
+      action: ACTION,
+      issue: { type: 'string', title: 'Issue', 'x-lookup': 'issue', 'x-question': 'Which issue? Type its key, for example KAN-12.' },
+    };
+    if (action === 'status') properties.status = { type: 'string', title: 'Move to', 'x-lookup': 'transition', 'x-question': 'Which status should it move to?' };
+    properties.comment = { type: 'string', title: 'Comment' };
+    return {
+      type: 'object',
+      properties,
+      required: ['action', 'issue', action === 'status' ? 'status' : 'comment'],
+      title: action === 'status' ? 'Change this issue?' : 'Add this comment?',
+      'x-button': action === 'status' ? 'Change status' : 'Add comment',
+      'x-many': action === 'status' ? 'Change these {n} issues?' : 'Add these {n} comments?',
+      'x-live': `This changes a real issue on ${site.url}.`,
+    };
+  }
+
+  /** Issues found with a JQL search: key, summary, status and link. */
+  private async issues(jql: string, maxResults: number): Promise<IssueSummary[]> {
+    const site = await this.ensureSite();
+    const res = await this.call('searchJiraIssuesUsingJql', { cloudId: site.cloudId, jql, maxResults, fields: ['summary', 'status'] });
+    return ((res?.issues ?? res?.values ?? []) as any[])
+      .filter((i) => typeof i?.key === 'string')
+      .map((i) => ({ key: i.key, summary: String(i.fields?.summary ?? ''), status: String(i.fields?.status?.name ?? ''), url: `${site.url}/browse/${i.key}` }));
+  }
+
+  /** Open issues the user reported or is assigned, newest first. Jira refuses a search with no condition. */
+  openIssues(): Promise<IssueSummary[]> {
+    return this.issues('(reporter = currentUser() OR assignee = currentUser()) AND statusCategory != Done ORDER BY created DESC', 15);
+  }
+
   async lookup(kind: string, text: string, ctx: Record<string, string> = {}): Promise<Candidate[]> {
     const q = text.trim();
     const has = (s: string) => !q || s.toLowerCase().includes(q.toLowerCase());
     const site = await this.ensureSite();
     switch (kind) {
+      case 'action':
+        return UPDATES;
+      case 'issue': {
+        // A key is looked up exactly; words search the user's own issues. A key that doesn't exist finds nothing.
+        const jql = ISSUE_KEY.test(q)
+          ? `key = ${q.toUpperCase()}`
+          : `${q ? `text ~ "${q.replace(/["\\]/g, ' ')}" AND ` : ''}(reporter = currentUser() OR assignee = currentUser()) ORDER BY updated DESC`;
+        const found = await this.issues(jql, 8).catch(() => []);
+        return found.map((i) => ({ id: i.key, label: `${i.key} ${i.summary}`, detail: i.status }));
+      }
+      case 'transition': {
+        if (!ctx.issue) return [];
+        const res = await this.call('listJiraIssueTransitions', { cloudId: site.cloudId, issueIdOrKey: ctx.issue });
+        // Offered by where they lead ("Done"); Jira's transition names are often the same.
+        return ((res?.transitions ?? []) as any[])
+          .map((t) => ({ id: String(t.id), label: String(t.to?.name ?? t.name), detail: t.name && t.to?.name && t.name !== t.to.name ? String(t.name) : undefined }))
+          .filter((t) => has(t.label) || has(t.detail ?? ''));
+      }
       case 'project': {
         const res = await this.call('listJiraProjects', { cloudId: site.cloudId, ...(q ? { query: q } : {}) });
         return ((res?.values ?? []) as { key: string; name: string }[]).map((p) => ({ id: p.key, label: p.name, detail: p.key }));
@@ -159,6 +228,10 @@ export class RovoJiraConnector implements Connector {
         return ((res?.values ?? []) as { name: string }[]).map((c) => ({ id: c.name, label: c.name }));
       }
       case 'user': {
+        if (ME.test(q)) {
+          const me = await this.call('getJiraCurrentUser', { cloudId: site.cloudId });
+          return me?.accountId ? [{ id: me.accountId, label: String(me.displayName ?? 'You'), detail: 'you' }] : [];
+        }
         // The lookup tool needs a query, so there are no choices until the user types a name.
         if (!q) return [];
         const res = await this.call('lookupJiraAccountId', { cloudId: site.cloudId, query: q, maxResults: 10 });
@@ -174,6 +247,7 @@ export class RovoJiraConnector implements Connector {
 
   async execute(step: PlanStep): Promise<ExecResult> {
     const p = step.params;
+    if (p.action === 'status' || p.action === 'comment') return this.update(p);
     const args: Record<string, unknown> = {
       projectKey: p.project,
       summary: p.summary,
@@ -201,6 +275,48 @@ export class RovoJiraConnector implements Connector {
     } catch (e) {
       return { ok: false, error: (e as Error).message, retryable: false };
     }
+  }
+
+  /** Move an issue to a new status and/or comment on it. Never retried: a repeated comment would post twice. */
+  private async update(p: Record<string, string>): Promise<ExecResult> {
+    const site = await this.ensureSite();
+    let moved = false;
+    try {
+      if (p.action === 'status') {
+        // By id: the tool also takes a transition's name, but that often differs from the status it leads to.
+        await this.call('transitionJiraIssue', { cloudId: site.cloudId, issueIdOrKey: p.issue, transitionId: p.status });
+        moved = true;
+      }
+      if (p.comment) await this.call('addOrEditJiraIssueComment', { cloudId: site.cloudId, issueIdOrKey: p.issue, commentBody: p.comment });
+      const stamp = moved ? (p.comment ? 'Status changed, comment added' : 'Status changed') : 'Comment added';
+      return { ok: true, id: p.issue, url: `${site.url}/browse/${p.issue}`, stamp };
+    } catch (e) {
+      const why = (e as Error).message;
+      return { ok: false, error: moved ? `${p.issue} moved, but the comment failed: ${why}` : why, retryable: false };
+    }
+  }
+
+  /**
+   * Attach a file to an issue. Rovo's uploadAttachmentToJiraIssue works in two calls: the first returns a curl
+   * command holding a short-lived upload address and token; that upload returns a file id, which the second
+   * call attaches. The command is never run as given: its address and headers are read out of it, and the
+   * bytes go only to Atlassian's media service.
+   */
+  async attach(issueKey: string, file: SourceFile, bytes: Buffer): Promise<void> {
+    const site = await this.ensureSite();
+    const name = file.name.replace(/[\\/]/g, '_');
+    // The path only names the file in the command; nothing is read from it.
+    const prep = await this.call('uploadAttachmentToJiraIssue', { cloudId: site.cloudId, issueIdOrKey: issueKey, filePath: `/attachments/${name}` });
+    const command = String(prep?.uploadCommand ?? '');
+    const url = command.match(/curl\s+(?:--location\s+)?'([^']+)'/)?.[1];
+    if (!url || !/^https:\/\/api\.media\.atlassian\.com\//.test(url)) throw new Error('Jira did not give an upload address');
+    const headers: Record<string, string> = { 'Content-Type': file.contentType };
+    for (const [, k, v] of command.matchAll(/--header '([^:']+):\s*([^']*)'/g)) headers[k] = v;
+    const res = await timed('rovo', 'upload file', () => (this.opts.fetch ?? fetch)(url, { method: 'POST', headers, body: new Uint8Array(bytes) }), { args: { name, bytes: bytes.length } });
+    if (!res.ok) throw new Error(`upload failed (${res.status})`);
+    const fileId = ((await res.json()) as any)?.data?.id;
+    if (!fileId) throw new Error('the upload returned no file id');
+    await this.call('uploadAttachmentToJiraIssue', { cloudId: site.cloudId, issueIdOrKey: issueKey, fileId });
   }
 
   async close() {
