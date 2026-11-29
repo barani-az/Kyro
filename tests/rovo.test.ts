@@ -330,6 +330,16 @@ describe('Rovo through the questionnaire', () => {
     expect(questionOf(msgs).field).toBe('issuetype');
     const next = await session.handle({ type: 'answer', choiceId: 'Subtask' });
     expect(questionOf(next).field).toBe('parent');
+    expect(questionOf(next).choices.map((c: any) => c.id)).toContain('KAN-3');
+    // Words that match no issue are asked again, never sent to Jira as a key; words that match one pick it.
+    expect(questionOf(await session.handle({ type: 'answer', text: 'dashboard not accessible' })).field).toBe('parent');
+    const card = cardOf(await session.handle({ type: 'answer', text: 'login page' }));
+    expect(card.card.rows.find((r) => r.field === 'parent')!.value).toBe('KAN-3 Login page crashes on Safari');
+  });
+
+  it("reports Jira's refusal in words, not as a possible create", async () => {
+    const res = await rovo.execute({ connectionId: 'rovo', op: 'create', params: { project: 'KAN', issuetype: 'Subtask', summary: 'x', parent: 'dashboard not accessible' } });
+    expect(res).toEqual({ ok: false, error: 'Jira rejected the create request for project KAN. Parent: Please select a valid parent issue.', retryable: false });
   });
 
   it('asks which person when a typed name matches two, never picking one', async () => {

@@ -99,6 +99,10 @@ export function createFakeRovo(): FakeRovo {
       case 'createJiraIssue': {
         if (!a.summary) return fail('summary is required');
         if (a.issueType === 'Subtask' && !a.parent) return fail('parent is required for sub-tasks');
+        // Jira's way of refusing a bad value: a normal reply with the error inside.
+        if (a.parent && !find(a.parent)) {
+          return { content: [{ type: 'text', text: JSON.stringify({ error: 'CREATE_FAILED', status: 400, message: `Jira rejected the create request for project ${a.projectKey}.`, problems: [{ field: 'parent', name: 'Parent', reason: 'Please select a valid parent issue.', canOmit: true }] }) }] };
+        }
         const key = `${a.projectKey}-${calls.length + 40}`;
         issues.push({ key, summary: String(a.summary), status: 'To Do' });
         return ok({ key, id: '10050' });
@@ -106,7 +110,7 @@ export function createFakeRovo(): FakeRovo {
       case 'searchJiraIssuesUsingJql': {
         // The few JQL shapes the connector sends: an exact key, a text search, or every open one.
         const jql = String(a.jql);
-        const key = jql.match(/^key = (\S+)$/)?.[1];
+        const key = jql.match(/^key = (\S+)/)?.[1];
         if (key && !find(key)) return fail(`Issue ${key} does not exist or you do not have permission to see it.`);
         const words = jql.match(/text ~ "([^"]*)"/)?.[1]?.toLowerCase();
         const found = issues.filter((i) => (!key || i.key === key) && (!words || i.summary.toLowerCase().includes(words)) && (!/statusCategory != Done/.test(jql) || i.status !== 'Done'));

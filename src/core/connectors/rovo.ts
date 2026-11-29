@@ -64,7 +64,8 @@ export function fieldsToSchema(fields: RovoField[]): { properties: Record<string
     }
     if (f.schema?.type === 'date') Object.assign(prop, { pattern: '^\\d{4}-\\d{2}-\\d{2}$', 'x-question': `What ${f.name.toLowerCase()}? Type it as YYYY-MM-DD.` });
     if (f.schema?.type === 'number') Object.assign(prop, { pattern: '^-?\\d+(\\.\\d+)?$', 'x-question': `What ${f.name.toLowerCase()}? Type a number.` });
-    if (f.fieldId === 'parent') prop.title = 'Parent issue key';
+    // Checked against real issues, so words like "dashboard not accessible" are never sent to Jira as a key.
+    if (f.fieldId === 'parent') Object.assign(prop, { title: 'Parent issue', 'x-lookup': 'parent', 'x-question': 'Which issue does it go under? Type its key or words from its title.' });
     properties[f.fieldId] = prop;
     if (f.required) required.push(f.fieldId);
   }
@@ -96,6 +97,7 @@ export class RovoJiraConnector implements Connector {
   private meta = new Map<string, RovoField[]>(); // "PROJ/TypeName" -> fields
   private names = new Map<string, string>(); // accountId -> display name, for the text of an @mention
   private issueTypes = new Map<string, string>(); // "KAN-12" -> "KAN/Task", for the fields an edit may change
+  private subtaskTypes = new Set<string>(); // "KAN/Subtask": types that go under a normal issue, not an epic
 
   constructor(private client: Client, private opts: { cloudId?: string; fetch?: typeof fetch } = {}) {}
 
@@ -112,6 +114,8 @@ export class RovoJiraConnector implements Connector {
     } catch {
       /* plain text */
     }
+    // A refusal can also come back as a normal reply, e.g. {"error":"CREATE_FAILED","status":400,"problems":[…]}.
+    if (parsed && typeof parsed === 'object' && typeof parsed.error === 'string' && !('data' in parsed)) throw new Error(jiraError(parsed));
     return parsed && typeof parsed === 'object' && 'data' in parsed ? parsed.data : parsed;
   }
 
@@ -140,8 +144,11 @@ export class RovoJiraConnector implements Connector {
   private async types(project: string) {
     const site = await this.ensureSite();
     const res = await this.call('listJiraProjectIssueTypesMetadata', { cloudId: site.cloudId, projectIdOrKey: project });
-    const list = ((res?.issueTypes ?? []) as { id: string; name: string }[]);
-    for (const t of list) this.typeIds.set(`${project}/${t.name}`, String(t.id));
+    const list = ((res?.issueTypes ?? []) as { id: string; name: string; subtask?: boolean }[]);
+    for (const t of list) {
+      this.typeIds.set(`${project}/${t.name}`, String(t.id));
+      if (t.subtask) this.subtaskTypes.add(`${project}/${t.name}`);
+    }
     return list;
   }
 
@@ -267,6 +274,17 @@ export class RovoJiraConnector implements Connector {
         const jql = ISSUE_KEY.test(q)
           ? `key = ${q.toUpperCase()}`
           : `${q ? `text ~ "${q.replace(/["\\]/g, ' ')}" AND ` : ''}(reporter = currentUser() OR assignee = currentUser()) ORDER BY updated DESC`;
+        const found = await this.issues(jql, 8).catch(() => []);
+        return found.map((i) => ({ id: i.key, label: `${i.key} ${i.summary}`, detail: i.status }));
+      }
+      case 'parent': {
+        // A subtask goes under a normal issue; any other issue goes under an epic. An edit knows the type from its issue.
+        const type = ctx.project ? `${ctx.project}/${ctx.issuetype}` : ctx.issue ? this.issueTypes.get(ctx.issue) : undefined;
+        if (!type) return [];
+        const level = this.subtaskTypes.has(type) ? 'issuetype in standardIssueTypes() AND issuetype != Epic' : 'issuetype = Epic';
+        const jql = ISSUE_KEY.test(q)
+          ? `key = ${q.toUpperCase()} AND ${level}`
+          : `project = "${type.split('/')[0]}" AND ${level}${q ? ` AND text ~ "${q.replace(/["\\]/g, ' ')}"` : ''} ORDER BY updated DESC`;
         const found = await this.issues(jql, 8).catch(() => []);
         return found.map((i) => ({ id: i.key, label: `${i.key} ${i.summary}`, detail: i.status }));
       }
@@ -429,6 +447,12 @@ export class RovoJiraConnector implements Connector {
   async close() {
     await this.client.close();
   }
+}
+
+/** Jira's refusal in words: its message, then each field's problem ("Parent: Please select a valid parent issue."). */
+function jiraError(e: any): string {
+  const problems = ((e.problems ?? []) as any[]).map((p) => `${p.name ?? p.field}: ${p.reason ?? p.message ?? 'not valid'}`);
+  return [e.message ?? e.error, ...problems].join(' ');
 }
 
 function findIssueKey(res: unknown): string | undefined {
