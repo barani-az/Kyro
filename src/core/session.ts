@@ -358,13 +358,13 @@ export class Session {
             // People and components are never sent to the model (docs/decisions.md, decision 3). They are kept
             // in the draft by revise(), so the model does not need to see them to leave them unchanged.
             fields: Object.entries(live.qn.fields)
-              .filter(([k]) => k !== 'assignee' && k !== 'components')
+              .filter(([k]) => k !== 'assignee' && k !== 'components' && k !== 'mention')
               .map(([k, v]) => `${k}: ${v.label}`),
             question: live.kind === 'asking' ? this.lastQuestion?.text : undefined,
             available: live.qn.fields.action
               ? undefined
               : Object.entries(((await live.qn.schema()).properties ?? {}) as Record<string, JsonSchema>)
-                  .filter(([k]) => !['action', 'project', 'issuetype', 'summary', 'description', 'assignee', 'components'].includes(k))
+                  .filter(([k]) => !['action', 'project', 'issuetype', 'summary', 'description', 'assignee', 'components', 'comment', 'mention'].includes(k))
                   .map(([, p]) => (p.enum ? `${p.title} (${(p.enum as string[]).join(', ')})` : String(p.title))),
           }
         : undefined;

@@ -80,6 +80,29 @@ describe('changing existing issues', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('comments on a new ticket right after creating it, @mentioning the person so Jira notifies them', async () => {
+    const { gw } = scripted([
+      { intent: 'ticket', reply: 'Drafted, with a comment for Arjun.', suggestions: [], ticket: { issuetype: 'Task', summary: 'Login returns 500', project: 'KAN', comment: 'Can you take a look & retest?', mention: 'arjun kumar' } },
+      { intent: 'action', reply: 'Commenting.', suggestions: [], action: { kind: 'comment', fields: { issue: 'KAN-3', comment: 'Fixed now.', mention: 'arjun kumar' } } },
+    ]);
+    const s = session(gw);
+    const card = cardOf(await s.handle({ type: 'submit', text: 'log the login 500 in KAN and notify arjun kumar in the comments' }));
+    expect(card.card.rows.map((r) => [r.title, r.value])).toEqual(expect.arrayContaining([['Comment', 'Can you take a look & retest?'], ['Notify', 'Arjun Kumar']]));
+    const [done] = await s.handle({ type: 'confirm' });
+    expect(done).toMatchObject({ type: 'result', ok: true, stamp: 'Created, Arjun Kumar notified in a comment' });
+    const create = fake.calls.filter((c) => c.name === 'createJiraIssue').at(-1)!;
+    expect(create.args.additional_fields).toBeUndefined(); // the comment is not an issue field
+    const html = '<p><span data-type="mention" data-user-id="acc-1">@Arjun Kumar</span> Can you take a look &amp; retest?</p>';
+    expect(fake.calls.filter((c) => c.name === 'addOrEditJiraIssueComment').at(-1)!.args).toMatchObject({ issueIdOrKey: (done as any).text, commentBody: html, contentFormat: 'html' });
+    // The same on an existing issue.
+    cardOf(await s.handle({ type: 'submit', text: 'tell arjun kumar on KAN-3 that it is fixed' }));
+    expect(await s.handle({ type: 'confirm' })).toMatchObject([{ type: 'result', ok: true, stamp: 'Comment added' }]);
+    expect(fake.calls.filter((c) => c.name === 'addOrEditJiraIssueComment').at(-1)!.args).toMatchObject({
+      issueIdOrKey: 'KAN-3',
+      commentBody: '<p><span data-type="mention" data-user-id="acc-1">@Arjun Kumar</span> Fixed now.</p>',
+    });
+  });
+
   it('moves an issue to Done and comments on it, on one card that says it changes a real issue', async () => {
     const { gw, calls } = scripted([
       { intent: 'action', reply: 'Moving KAN-3 to Done.', suggestions: [], action: { kind: 'status', fields: { issue: 'KAN-3', status: 'done', comment: 'The issue has been fixed in prior.' } } },

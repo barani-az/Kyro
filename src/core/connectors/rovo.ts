@@ -77,6 +77,10 @@ const UPDATES = [
   { id: 'comment', label: 'Add a comment' },
 ];
 const ACTION: JsonSchema = { type: 'string', title: 'Action', 'x-lookup': 'action' };
+/** A comment, posted right after a new issue is created; `mention` starts it with an @mention so Jira notifies that person. */
+const COMMENT: JsonSchema = { type: 'string', title: 'Comment' };
+const MENTION: JsonSchema = { type: 'string', title: 'Notify', 'x-lookup': 'user', 'x-question': 'Who should be notified? Type their name.' };
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const ISSUE_KEY = /^[A-Z][A-Z0-9]+-\d+$/i;
 /** "assign it to me": the signed-in user, not a search for someone called "me". */
 const ME = /^(me|myself|i|to me|my ?self)$/i;
@@ -86,6 +90,7 @@ export class RovoJiraConnector implements Connector {
   private site?: { cloudId: string; url: string };
   private typeIds = new Map<string, string>(); // "PROJ/TypeName" -> issue type id
   private meta = new Map<string, RovoField[]>(); // "PROJ/TypeName" -> fields
+  private names = new Map<string, string>(); // accountId -> display name, for the text of an @mention
 
   constructor(private client: Client, private opts: { cloudId?: string; fetch?: typeof fetch } = {}) {}
 
@@ -171,7 +176,7 @@ export class RovoJiraConnector implements Connector {
     const { properties, required } = fieldsToSchema(this.meta.get(cacheKey)!);
     return {
       ...base,
-      properties: { ...base.properties, ...properties },
+      properties: { ...base.properties, ...properties, comment: COMMENT, mention: MENTION },
       required: [...base.required, ...required],
     };
   }
@@ -184,7 +189,8 @@ export class RovoJiraConnector implements Connector {
       issue: { type: 'string', title: 'Issue', 'x-lookup': 'issue', 'x-question': 'Which issue? Type its key, for example KAN-12.' },
     };
     if (action === 'status') properties.status = { type: 'string', title: 'Move to', 'x-lookup': 'transition', 'x-question': 'Which status should it move to?' };
-    properties.comment = { type: 'string', title: 'Comment' };
+    properties.comment = COMMENT;
+    properties.mention = MENTION;
     return {
       type: 'object',
       properties,
@@ -253,15 +259,18 @@ export class RovoJiraConnector implements Connector {
       case 'user': {
         if (ME.test(q)) {
           const me = await this.call('getJiraCurrentUser', { cloudId: site.cloudId });
+          if (me?.accountId) this.names.set(me.accountId, String(me.displayName ?? 'You'));
           return me?.accountId ? [{ id: me.accountId, label: String(me.displayName ?? 'You'), detail: 'you' }] : [];
         }
         // The lookup tool needs a query, so there are no choices until the user types a name.
         if (!q) return [];
         const res = await this.call('lookupJiraAccountId', { cloudId: site.cloudId, query: q, maxResults: 10 });
         const users = (Array.isArray(res) ? res : (res?.users ?? [])) as any[];
-        return users
+        const found = users
           .filter((u) => u.active !== false)
           .map((u) => ({ id: u.accountId, label: u.displayName, detail: u.emailAddress || undefined }));
+        for (const u of found) this.names.set(u.id, u.label);
+        return found;
       }
       default:
         return [];
@@ -279,7 +288,7 @@ export class RovoJiraConnector implements Connector {
     const extra: Record<string, unknown> = {};
     const meta = this.meta.get(`${p.project}/${p.issuetype}`) ?? [];
     for (const [k, v] of Object.entries(p)) {
-      if (k === 'project' || k === 'issuetype' || k === 'summary') continue;
+      if (k === 'project' || k === 'issuetype' || k === 'summary' || k === 'comment' || k === 'mention') continue;
       if (['description', 'priority', 'assignee', 'parent'].includes(k)) args[k] = v;
       else if (k === 'labels') args.labels = v.split(',').map((s) => s.trim()).filter(Boolean);
       else if (k === 'components') extra.components = [{ name: v }];
@@ -295,7 +304,15 @@ export class RovoJiraConnector implements Connector {
         // Do not mark retryable: the issue may exist, and a retry could create a duplicate.
         return { ok: false, error: `Jira may have created the issue, but its key could not be read: ${JSON.stringify(res).slice(0, 300)}`, retryable: false };
       }
-      return { ok: true, id: key, url: `${site.url}/browse/${key}` };
+      if (!p.comment && !p.mention) return { ok: true, id: key, url: `${site.url}/browse/${key}` };
+      // The issue exists now whatever happens to the comment, so a failed comment is reported, not an error.
+      let stamp = p.mention ? `Created, ${this.names.get(p.mention) ?? 'they'} notified in a comment` : 'Created, comment added';
+      try {
+        await this.postComment(site.cloudId, key, p.comment, p.mention);
+      } catch (e) {
+        stamp = `Created, but the comment failed: ${(e as Error).message}`;
+      }
+      return { ok: true, id: key, url: `${site.url}/browse/${key}`, stamp };
     } catch (e) {
       return { ok: false, error: (e as Error).message, retryable: false };
     }
@@ -311,13 +328,24 @@ export class RovoJiraConnector implements Connector {
         await this.call('transitionJiraIssue', { cloudId: site.cloudId, issueIdOrKey: p.issue, transitionId: p.status });
         moved = true;
       }
-      if (p.comment) await this.call('addOrEditJiraIssueComment', { cloudId: site.cloudId, issueIdOrKey: p.issue, commentBody: p.comment });
-      const stamp = moved ? (p.comment ? 'Status changed, comment added' : 'Status changed') : 'Comment added';
+      const commented = Boolean(p.comment || p.mention);
+      if (commented) await this.postComment(site.cloudId, p.issue, p.comment, p.mention);
+      const stamp = moved ? (commented ? 'Status changed, comment added' : 'Status changed') : 'Comment added';
       return { ok: true, id: p.issue, url: `${site.url}/browse/${p.issue}`, stamp };
     } catch (e) {
       const why = (e as Error).message;
       return { ok: false, error: moved ? `${p.issue} moved, but the comment failed: ${why}` : why, retryable: false };
     }
+  }
+
+  /** Post a comment. With `mention` (an account id) it starts with an @mention, which makes Jira notify that person. */
+  private async postComment(cloudId: string, issue: string, text = 'Please take a look.', mention?: string) {
+    if (!mention) return this.call('addOrEditJiraIssueComment', { cloudId, issueIdOrKey: issue, commentBody: text });
+    // A mention needs Jira's HTML format: markdown has no way to say who is meant.
+    const paras = text.split(/\n{2,}/).map((p) => escapeHtml(p).replace(/\n/g, '<br>'));
+    const at = `<span data-type="mention" data-user-id="${escapeHtml(mention)}">@${escapeHtml(this.names.get(mention) ?? 'user')}</span>`;
+    const html = [`<p>${at} ${paras[0]}</p>`, ...paras.slice(1).map((p) => `<p>${p}</p>`)].join('');
+    return this.call('addOrEditJiraIssueComment', { cloudId, issueIdOrKey: issue, commentBody: html, contentFormat: 'html' });
   }
 
   /**

@@ -39,7 +39,7 @@ export type ActionKind = 'task' | 'complete' | 'email' | 'reply' | 'meeting' | '
 const ACTION_KINDS: ActionKind[] = ['task', 'complete', 'email', 'reply', 'meeting', 'channel', 'chat', 'status', 'comment'];
 export const JIRA_ACTIONS: ActionKind[] = ['status', 'comment'];
 /** The fields each action may carry; they are the connectors' own field names. */
-const ACTION_FIELDS = ['list', 'title', 'due', 'importance', 'notes', 'todo', 'to', 'subject', 'body', 'start', 'duration', 'attendees', 'online', 'team', 'channel', 'chat', 'message', 'issue', 'status', 'comment'];
+const ACTION_FIELDS = ['list', 'title', 'due', 'importance', 'notes', 'todo', 'to', 'subject', 'body', 'start', 'duration', 'attendees', 'online', 'team', 'channel', 'chat', 'message', 'issue', 'status', 'comment', 'mention'];
 const LONG_FIELDS = new Set(['body', 'message', 'notes', 'comment']);
 
 export interface ActionProposal {
@@ -61,6 +61,9 @@ export interface TicketProposal {
   project?: string;
   components?: string;
   assignee?: string;
+  /** A comment posted right after the ticket is created, and the one person it @mentions (notifies). */
+  comment?: string;
+  mention?: string;
   /** Other Jira fields by the name Jira shows, e.g. {"Due date": "2026-12-01", "Story point estimate": "3"}. */
   fields?: Record<string, string>;
 }
@@ -112,6 +115,8 @@ When proposing a ticket:
 - priority: one of Highest, High, Medium, Low, judged from real impact. Highest: security exposure, outage or data loss. High: users are blocked or revenue is affected. Medium: normal work, including a plain deadline. Low: minor or cosmetic. If nothing signals urgency, use Medium.
 - project, components, assignee: set ONLY if the user named them, or exactly one project in the list below clearly fits. Use the exact project key. Otherwise leave them out and the app will ask. For "assign it to me" (or myself), use assignee "me".
 - fields: every other value the user gave that has its own Jira field, keyed by the field's name: as listed under "Fields this ticket can have" when given, otherwise as Jira names it (Due date, Start date, Labels, Story point estimate, Parent, Fix versions). A deadline is the Due date. Dates as YYYY-MM-DD worked out from "Now", numbers as digits, several labels comma-separated, a parent as its issue key. Put such a value in its field, not in the description.
+- comment: only when the user wants a comment on this ticket ("notify Roshan in the comments", "add a comment that QA should retest"): the comment's text, short, in their voice. It is posted right after the ticket is created, so never put it in the description.
+- mention: the one person to notify in that comment, by name as the user said it. Leave their name out of the comment's text: the app starts the comment with an @mention of them.
 - reasoning: one or two sentences on why this type and priority.
 
 When proposing an action, put its values in "action":{"kind":...,"fields":{...}} using only these fields:
@@ -122,15 +127,15 @@ When proposing an action, put its values in "action":{"kind":...,"fields":{...}}
 - meeting: subject, start (YYYY-MM-DD HH:MM, local time, worked out from "Now"), duration (minutes: 15, 30, 45, 60 or 90), attendees (one name or email address), online ("Yes" for a Teams link)
 - channel: team, channel, message
 - chat: chat (the person's name or the chat's topic), message
-- status (Jira): issue (its key, for example KAN-12), status (the status to move it to, for example Done), comment (optional: a comment added at the same time)
-- comment (Jira): issue (its key), comment
+- status (Jira): issue (its key, for example KAN-12), status (the status to move it to, for example Done), comment (optional: a comment added at the same time), mention (optional: one person to notify, as for a ticket)
+- comment (Jira): issue (its key), comment, mention (optional: one person to notify; leave their name out of the comment's text)
 For several actions from one request ("a To Do task for each of my open Jira issues", "mark KAN-3 done and tick off its To Do task"), use "actions":[{"kind":...,"fields":{...}}, ...] (at most 10) instead of "action". The user confirms them all on one card.
 Write the full message text the user would send, in their voice, short and polite. Use only facts from the conversation; to tell someone about a ticket, include its key, title and link from "Tickets created recently" or "Open Jira issues". When they mean the person in "Email or chat in focus", use the address shown there. Leave out anything you do not know (for example a recipient they did not name) and the app will ask.
 
 Style: plain and direct, no filler, no emoji, at most three short sentences. For a ticket, say what you concluded and why (the type and how urgent it is) and note that the draft is below. Do NOT ask whether to create it: the app shows the draft for the user to confirm. "suggestions" are up to three genuinely useful things the user might say next, such as adding detail or assigning someone. Never "Create" or "Cancel". An empty list is fine. If the conversation shows the user is following up, use what was said before.
 
 Respond with JSON only, in this shape:
-{"intent":"answer"|"ticket"|"clarify"|"screenshot"|"action","reply":string,"reasoning":string?,"suggestions":string[],"ticket":{"issuetype":string?,"summary":string,"description":string?,"priority":string?,"project":string?,"components":string?,"assignee":string?,"fields":{}?}?,"action":{"kind":string,"fields":{}}?,"actions":[{"kind":string,"fields":{}}]?,"from":{"kind":"email"|"chat","query":string}?}`;
+{"intent":"answer"|"ticket"|"clarify"|"screenshot"|"action","reply":string,"reasoning":string?,"suggestions":string[],"ticket":{"issuetype":string?,"summary":string,"description":string?,"priority":string?,"project":string?,"components":string?,"assignee":string?,"fields":{}?,"comment":string?,"mention":string?}?,"action":{"kind":string,"fields":{}}?,"actions":[{"kind":string,"fields":{}}]?,"from":{"kind":"email"|"chat","query":string}?}`;
 
 function str(v: unknown, max: number): string | undefined {
   return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined;
@@ -181,6 +186,8 @@ export function parseAdvice(raw: unknown): Advice | undefined {
       components: str(t.components, 60),
       assignee: str(t.assignee, 80),
       fields: fieldMap(t.fields),
+      comment: str(t.comment, 4000),
+      mention: str(t.mention, 80),
     };
   }
   return advice;
@@ -321,6 +328,8 @@ export function toUnderstanding(t: TicketProposal, said = ''): Understanding {
   put('components', t.components, 0.75);
   put('assignee', t.assignee, 0.75);
   for (const [k, v] of Object.entries(t.fields ?? {})) put(k, v, 0.85);
+  put('comment', t.comment, 0.85);
+  put('mention', t.mention, 0.75);
   return { operation: 'create', fields };
 }
 

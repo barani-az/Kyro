@@ -98,7 +98,9 @@ export function createFakeRovo(): FakeRovo {
       case 'createJiraIssue': {
         if (!a.summary) return fail('summary is required');
         if (a.issueType === 'Subtask' && !a.parent) return fail('parent is required for sub-tasks');
-        return ok({ key: `${a.projectKey}-${calls.length + 40}`, id: '10050' });
+        const key = `${a.projectKey}-${calls.length + 40}`;
+        issues.push({ key, summary: String(a.summary), status: 'To Do' });
+        return ok({ key, id: '10050' });
       }
       case 'searchJiraIssuesUsingJql': {
         // The few JQL shapes the connector sends: an exact key, a text search, or every open one.
