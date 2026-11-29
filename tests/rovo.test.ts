@@ -57,6 +57,29 @@ describe('changing existing issues', () => {
     expect(create.args.additional_fields).toEqual({ duedate: '2026-12-03', customfield_10016: 3, customfield_10021: [{ value: 'Impediment' }] });
   });
 
+  it('attaches the screenshot a ticket was drafted from, even after the draft is changed', async () => {
+    const sent: string[] = [];
+    const fetcher = (async (url: string) => (sent.push(url), new Response(JSON.stringify({ data: { id: 'file-7' } }), { status: 201 }))) as unknown as typeof fetch;
+    const draft = (summary: string) => ({ intent: 'ticket', reply: 'From the screenshot.', suggestions: [], ticket: { issuetype: 'Task', summary, project: 'KAN' } });
+    const { gw } = scripted([draft('Checkout shows error 502'), draft('Checkout shows error 502 for every user')]);
+    const s = new Session({
+      connections: [{ id: 'rovo', name: 'Atlassian Rovo (live)', readOnly: false, connector: new RovoJiraConnector(client, { fetch: fetcher }) }],
+      audit: new AuditLog(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rovo-')), 'a.jsonl')),
+      llm: gw,
+    });
+    const shot = `data:image/jpeg;base64,${Buffer.from('jpeg-bytes').toString('base64')}`;
+    expect(cardOf(await s.handle({ type: 'submit', text: 'log this error in KAN', images: [shot] })).card.warnings).toContain('Also attaches the screenshot');
+    expect(cardOf(await s.handle({ type: 'submit', text: 'it happens for every user' })).card.warnings).toContain('Also attaches the screenshot');
+    const out = await s.handle({ type: 'confirm' });
+    expect(out).toContainEqual({ type: 'info', text: 'Attached: screenshot.jpg' });
+    const key = (out[0] as any).text.replace('Created ', '');
+    expect(fake.calls.filter((c) => c.name === 'uploadAttachmentToJiraIssue').map((c) => c.args)).toEqual([
+      { cloudId: CLOUD_ID, issueIdOrKey: key, filePath: '/attachments/screenshot.jpg' },
+      { cloudId: CLOUD_ID, issueIdOrKey: key, fileId: 'file-7' },
+    ]);
+    expect(sent).toHaveLength(1);
+  });
+
   it('moves an issue to Done and comments on it, on one card that says it changes a real issue', async () => {
     const { gw, calls } = scripted([
       { intent: 'action', reply: 'Moving KAN-3 to Done.', suggestions: [], action: { kind: 'status', fields: { issue: 'KAN-3', status: 'done', comment: 'The issue has been fixed in prior.' } } },

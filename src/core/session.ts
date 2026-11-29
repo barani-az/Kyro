@@ -134,8 +134,8 @@ type State =
   | { kind: 'tool'; request: string; understanding: Understanding; candidates: Candidate[]; source?: SourceContent }
   | { kind: 'source'; request: string; from: SourceRequest['kind']; conn: Connection; candidates: Candidate[]; then: 'ticket' | 'open' }
   | { kind: 'opened'; request: string; conn: Connection; content: SourceContent; candidates: Candidate[] }
-  | { kind: 'asking'; request: string; conn: Connection; qn: Questionnaire; source?: SourceContent }
-  | { kind: 'confirming'; request: string; conn: Connection; qn: Questionnaire; plan: Plan; unresolved: string[]; source?: SourceContent }
+  | { kind: 'asking'; request: string; conn: Connection; qn: Questionnaire; source?: SourceContent; shots?: string[] }
+  | { kind: 'confirming'; request: string; conn: Connection; qn: Questionnaire; plan: Plan; unresolved: string[]; source?: SourceContent; shots?: string[] }
   | { kind: 'connect'; step: 'tool' | 'account' | 'retry' | 'manage'; tool?: ConnectTool; work?: boolean; choices: Candidate[]; connected?: ConnectTool[] }
   | { kind: 'signing-in'; tool: ConnectTool; work?: boolean; how: 'browser' | 'code' };
 
@@ -408,8 +408,8 @@ export class Session {
       // A proposed ticket goes through the same checks as any request: routing, lookups, the questionnaire.
       this.conversational = true;
       const proposed = toUnderstanding(advice.ticket, text);
-      if (live) return [said, ...(await this.startFlow(live.request, live.conn, this.revise(live.qn.fields, proposed, text)))];
-      return [said, ...(await this.toTicketTool(text, proposed))];
+      if (live) return [said, ...(await this.startFlow(live.request, live.conn, this.revise(live.qn.fields, proposed, text), undefined, images?.length ? [...(live.shots ?? []), ...images] : undefined))];
+      return [said, ...(await this.toTicketTool(text, proposed, undefined, images))];
     }
     if (live && this.reasoning) {
       return [
@@ -428,11 +428,12 @@ export class Session {
   }
 
   /** A ticket goes to a ticket tool, never to Microsoft 365. */
-  private async toTicketTool(request: string, understanding: Understanding, source?: SourceContent): Promise<CoreToUi[]> {
+  private async toTicketTool(request: string, understanding: Understanding, source?: SourceContent, shots?: string[]): Promise<CoreToUi[]> {
     const tools = this.deps.connections.filter((c) => c.connector.manifest.type !== 'ms365');
     const routed = route(request, tools);
+    // ponytail: with two ticket tools the screenshot isn't carried through "which tool?"; thread it there if that setup appears.
     if ('ask' in routed) return this.askWhichTool(request, understanding, routed.ask, source);
-    return this.startFlow(request, routed.connection, understanding, source);
+    return this.startFlow(request, routed.connection, understanding, source, shots);
   }
 
   private askWhichTool(request: string, understanding: Understanding, candidates: Candidate[], source?: SourceContent): CoreToUi[] {
@@ -509,16 +510,21 @@ export class Session {
     return [...out, ...(await this.toTicketTool(request, toUnderstanding(proposal, request), content))];
   }
 
-  /** `source` defaults to the open draft's, so revising a ticket made from an email keeps its link to that email. */
+  /**
+   * `source` and `shots` default to the open draft's, so revising a ticket made from an email or a
+   * screenshot keeps the email's files and the screenshot to attach.
+   */
   private async startFlow(
     request: string,
     conn: Connection,
     understanding: Understanding,
     source = this.state.kind === 'asking' || this.state.kind === 'confirming' ? this.state.source : undefined,
+    shots = this.state.kind === 'asking' || this.state.kind === 'confirming' ? this.state.shots : undefined,
   ): Promise<CoreToUi[]> {
     if (conn.connector.manifest.type === 'ms365') this.aimAtSource(understanding);
     const qn = new Questionnaire(conn, understanding, this.deps.profile ?? 'guided', this.deps.prefs ?? {});
-    this.state = { kind: 'asking', request, conn, qn, source };
+    // Only a ticket keeps a screenshot: an email or a To Do task made next isn't about it.
+    this.state = { kind: 'asking', request, conn, qn, source, shots: conn.connector.attach ? shots : undefined };
     return [{ type: 'info', text: `Using ${conn.name}.` }, ...(await this.advance())];
   }
 
@@ -640,7 +646,8 @@ export class Session {
   private async toCard(request: string, conn: Connection, qn: Questionnaire, unresolved: string[], source?: SourceContent): Promise<CoreToUi[]> {
     const schema = await qn.schema();
     const plan = buildPlan(conn, qn.fields, schema);
-    this.state = { kind: 'confirming', request, conn, qn, plan, unresolved, source };
+    const shots = this.state.kind === 'asking' || this.state.kind === 'confirming' ? this.state.shots : undefined;
+    this.state = { kind: 'confirming', request, conn, qn, plan, unresolved, source, shots };
     const ready = unresolved.length === 0 && plan.errors.length === 0 && !conn.readOnly;
     if (ready && !this.conversational && !conn.connector.manifest.confirmAlways && this.deps.autoCreate?.()) {
       const summary = plan.card.rows.map((r) => `${r.title}: ${r.value}`).join(' · ');
@@ -650,6 +657,7 @@ export class Session {
     const files = conn.connector.attach ? (source?.files ?? []) : [];
     const notes = [
       files.length ? `Also attaches ${files.length === 1 ? 'the file' : `${files.length} files`} from the email: ${files.map((f) => f.name).join(', ')}` : '',
+      !qn.fields.action && shots?.length ? `Also attaches ${shots.length === 1 ? 'the screenshot' : `${shots.length} screenshots`}` : '',
       // A value the user gave that has nowhere to go here is said, not silently dropped.
       !qn.fields.action && qn.unused().length ? `Not set, this ticket has no field for: ${qn.unused().join(', ')}` : '',
     ].filter(Boolean);
@@ -718,6 +726,7 @@ export class Session {
         suggestions: ticket ? this.followUps(result.id, s.source) : [],
       },
       ...(ticket && s.source?.files?.length ? await this.copyFiles(s.conn, result.id, s.source) : []),
+      ...(ticket && s.shots?.length ? await this.attachShots(s.conn, result.id, s.shots) : []),
     ];
   }
 
@@ -754,6 +763,29 @@ export class Session {
     return [
       ...(done.length ? [{ type: 'info' as const, text: `Attached from the email: ${done.join(', ')}` }] : []),
       ...(failed.length ? [{ type: 'error' as const, message: `Couldn't attach from the email: ${failed.join('; ')}` }] : []),
+    ];
+  }
+
+  /** Attach the screenshots a ticket was drafted from. One that fails is named; the ticket stays as it is. */
+  private async attachShots(conn: Connection, key: string, shots: string[]): Promise<CoreToUi[]> {
+    if (!conn.connector.attach) return [];
+    const done: string[] = [];
+    const failed: string[] = [];
+    for (const [i, url] of shots.entries()) {
+      const m = url.match(/^data:(image\/(png|jpeg|gif|webp));base64,(.+)$/s);
+      if (!m) continue; // only real images; a drawn test image (svg) has nothing to upload
+      const name = `screenshot${shots.length > 1 ? `-${i + 1}` : ''}.${m[2] === 'jpeg' ? 'jpg' : m[2]}`;
+      const bytes = Buffer.from(m[3], 'base64');
+      try {
+        await conn.connector.attach(key, { id: name, name, contentType: m[1], size: bytes.length }, bytes);
+        done.push(name);
+      } catch (e) {
+        failed.push(`${name} (${(e as Error).message})`);
+      }
+    }
+    return [
+      ...(done.length ? [{ type: 'info' as const, text: `Attached: ${done.join(', ')}` }] : []),
+      ...(failed.length ? [{ type: 'error' as const, message: `Couldn't attach: ${failed.join('; ')}` }] : []),
     ];
   }
 
@@ -895,7 +927,7 @@ export class Session {
     const key = s.unresolved[0];
     if (!key) return [];
     const question = await s.qn.reopen(key);
-    this.state = { kind: 'asking', request: s.request, conn: s.conn, qn: s.qn, source: s.source };
+    this.state = { kind: 'asking', request: s.request, conn: s.conn, qn: s.qn, source: s.source, shots: s.shots };
     return [{ type: 'question', question }];
   }
 }
