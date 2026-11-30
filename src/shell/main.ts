@@ -174,7 +174,9 @@ function buildTray() {
       ]),
     );
   };
-  tray.on('click', toggleWindow);
+  // Mac: clicking the menu-bar icon only opens the menu; "Open Kyro" opens the window.
+  // Windows: a left click opens the window and a right click opens the menu, as tray apps do there.
+  if (!MAC) tray.on('click', toggleWindow);
   refresh();
 }
 
