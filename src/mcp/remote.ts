@@ -45,7 +45,7 @@ export class FileOAuthProvider implements OAuthClientProvider {
   }
   get clientMetadata(): OAuthClientMetadata {
     return {
-      client_name: 'AI Task Assistant Demo',
+      client_name: 'Kyro', // shown on Atlassian's consent page; an existing sign-in keeps its registration
       redirect_uris: [this.redirect],
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],

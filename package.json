@@ -1,10 +1,11 @@
 {
-  "name": "desktop-ai-task-assistant-demo",
+  "name": "kyro",
+  "productName": "Kyro",
   "version": "0.0.1",
   "private": true,
   "type": "module",
   "main": "dist/main.cjs",
-  "description": "Small demo: chat-driven Jira ticket creation through a connector and an MCP connection",
+  "description": "Kyro: a desktop assistant that turns plain requests into work in Jira and Microsoft 365",
   "scripts": {
     "build:desktop": "node scripts/build.mjs",
     "desktop": "node scripts/build.mjs && electron .",

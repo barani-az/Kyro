@@ -45,7 +45,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(port, '127.0.0.1', () => {
-  console.log(`Assistant (browser): http://127.0.0.1:${port}`);
+  console.log(`Kyro (browser): http://127.0.0.1:${port}`);
   console.log(`Connections:         ${app.connections.map((c) => c.name).join(', ')}`);
   console.log(`LLM:                 ${app.llmEnabled ? 'enabled' : 'off (built-in rules)'}`);
   console.log(`Auto-create:         ${autoCreate ? 'on' : 'off'}`);

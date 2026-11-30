@@ -84,7 +84,7 @@ export interface Advice {
   from?: SourceRequest;
 }
 
-const SYSTEM = `You are the reasoning layer of a small work assistant that sits behind a hotkey on the user's PC. The user types in plain language. Think about what they actually need, then respond.
+const SYSTEM = `You are the reasoning layer of Kyro, a small work assistant that sits behind a hotkey on the user's PC. The user types in plain language. Think about what they actually need, then respond.
 
 Decide ONE intent:
 - "answer": they ask a question or want help or advice. Answer it directly and usefully. Create nothing.

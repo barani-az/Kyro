@@ -1,3 +1,5 @@
+<img src="assets/icons/kyro.png" width="96" alt="Kyro logo">
+
 # Kyro
 
 **A desktop assistant that turns plain requests into real work in Jira and Microsoft 365.**
@@ -231,6 +233,7 @@ src/mcp/         sign-in and the Rovo and Microsoft 365 server connections
 src/server/      app wiring, /connect, the browser version
 src/shell/       the desktop app: window, tray, hotkey
 src/renderer/    the chat window
+assets/icons/    the logo (kyro.svg), the app icons (.icns, .ico) and the tray icons
 tests/           tests; tests/helpers has the fake Jira and Microsoft 365 servers
 docs/            decisions, specification and plans
 ```

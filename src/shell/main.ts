@@ -30,6 +30,8 @@ const DEMO_HEIGHT = 600; // fixed while recording, so every captured frame is th
 
 const dataDir = app.isPackaged ? app.getPath('userData') : path.join(app.getAppPath(), 'data');
 fs.mkdirSync(dataDir, { recursive: true });
+const ICONS = path.join(app.getAppPath(), 'assets', 'icons'); // made from kyro.svg and kyro-mark.svg
+const APP_ICON = path.join(ICONS, 'kyro.png');
 
 // ---- settings: only what the tray menu can change ----
 const settingsFile = path.join(dataDir, 'settings.json');
@@ -77,6 +79,7 @@ function createWindow() {
     maximizable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
+    icon: APP_ICON, // Windows: shown in Alt+Tab
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -139,43 +142,15 @@ function toggleWindow() {
   else showWindow();
 }
 
-function trayIcon() {
-  // The Mac menu bar wants a black-and-clear "template" image that macOS recolours for light and dark
-  // menu bars: a square outline with a dot, drawn at 2x for Retina.
-  if (MAC) {
-    const size = 32;
-    const buf = Buffer.alloc(size * size * 4);
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const edge = x >= 4 && x < 28 && y >= 4 && y < 28 && (x < 8 || x >= 24 || y < 8 || y >= 24);
-        const dot = x >= 13 && x < 19 && y >= 13 && y < 19;
-        if (edge || dot) buf.set([0, 0, 0, 255], (y * size + x) * 4);
-      }
-    }
-    const img = nativeImage.createFromBitmap(buf, { width: size, height: size, scaleFactor: 2 });
-    img.setTemplateImage(true);
-    return img;
-  }
-  // 16x16 solid accent square with a lighter centre, drawn as a raw BGRA bitmap (no asset file needed).
-  const size = 16;
-  const buf = Buffer.alloc(size * size * 4);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const inner = x > 3 && x < 12 && y > 3 && y < 12;
-      const [b, g, r] = inner ? [255, 230, 200] : [235, 99, 37];
-      buf.set([b, g, r, 255], (y * size + x) * 4);
-    }
-  }
-  return nativeImage.createFromBitmap(buf, { width: size, height: size });
-}
-
 function buildTray() {
-  tray = new Tray(trayIcon());
+  // The Kyro key. On a Mac, "Template" in the file name makes macOS recolour it for light and dark menu bars,
+  // and the @2x file is used on Retina screens. On Windows, the .ico holds sizes for each display scaling.
+  tray = new Tray(nativeImage.createFromPath(path.join(ICONS, MAC ? 'trayTemplate.png' : 'tray.ico')));
   const refresh = () => {
-    tray!.setToolTip(`AI Task Assistant (${hotkeyLabel})`);
+    tray!.setToolTip(`Kyro (${hotkeyLabel})`);
     tray!.setContextMenu(
       Menu.buildFromTemplate([
-        { label: `Open assistant  (${hotkeyLabel})`, click: showWindow },
+        { label: `Open Kyro  (${hotkeyLabel})`, click: showWindow },
         {
           label: 'Create tickets without asking',
           type: 'checkbox',
@@ -250,7 +225,7 @@ function wireIpc() {
     // A sign-in usually finishes while the window is hidden behind the browser: say so.
     const done = out.find((m) => m.type === 'result' && m.stamp === 'Connected');
     if (done && done.type === 'result' && !win?.isVisible() && Notification.isSupported()) {
-      new Notification({ title: 'Connected', body: done.text }).show();
+      new Notification({ title: 'Connected', body: done.text, icon: APP_ICON }).show();
     }
     return out;
   });
@@ -401,7 +376,7 @@ if (!app.requestSingleInstanceLock()) {
     } catch (e) {
       // With ROVO_ONLY there is no fallback connection, so say what is wrong instead of failing silently.
       console.error((e as Error).message);
-      dialog.showErrorBox('AI Task Assistant could not start', (e as Error).message);
+      dialog.showErrorBox('Kyro could not start', (e as Error).message);
       app.exit(1);
       return;
     }
