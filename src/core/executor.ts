@@ -30,6 +30,7 @@ export function buildPlan(conn: Connection, fields: Fields, schema: JsonSchema):
       field: k,
       title: String(props[k].title ?? k),
       value: fields[k].label,
+      id: fields[k].id,
       assumed: Boolean(fields[k].assumed),
     }));
 
@@ -48,6 +49,7 @@ export function buildPlan(conn: Connection, fields: Fields, schema: JsonSchema):
       rows,
       warnings,
       button: schema['x-button'] ?? (conn.connector.manifest.live ? 'Create real ticket' : 'Create ticket'),
+      ...(conn.connector.manifest.confirmAlways ? { final: true } : {}),
       guard: Boolean(schema['x-guard'] || conn.connector.manifest.live),
       ...(schema['x-many'] ? { many: String(schema['x-many']) } : {}),
     },

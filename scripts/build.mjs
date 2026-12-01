@@ -26,6 +26,16 @@ const common = { bundle: true, platform: 'node', target: 'node22', format: 'cjs'
 
 await build({ ...common, entryPoints: ['src/shell/main.ts'], outfile: 'dist/main.cjs' });
 await build({ ...common, entryPoints: ['src/shell/preload.ts'], outfile: 'dist/preload.cjs' });
+await build({ ...common, entryPoints: ['src/shell/popup.ts'], outfile: 'dist/popup.cjs' });
 
 mkdirSync('dist/renderer', { recursive: true });
 cpSync('src/renderer/index.html', 'dist/renderer/index.html');
+cpSync('src/renderer/popup.html', 'dist/renderer/popup.html');
+// The design's fonts (open licence), taken from their packages: only the Latin files the pages use.
+mkdirSync('dist/renderer/fonts', { recursive: true });
+for (const [pkg, weights] of [['inter', [400, 500, 600]], ['instrument-serif', [400]], ['ibm-plex-mono', [400, 500]]]) {
+  for (const w of weights) {
+    const file = `${pkg}-latin-${w}-normal.woff2`;
+    cpSync(`node_modules/@fontsource/${pkg}/files/${file}`, `dist/renderer/fonts/${file}`);
+  }
+}

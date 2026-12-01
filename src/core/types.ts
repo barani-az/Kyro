@@ -41,6 +41,10 @@ export interface CardRow {
   title: string;
   value: string;
   assumed: boolean;
+  /** The value the tool receives, e.g. a project's key. */
+  id?: string;
+  /** For one line of several actions: the tool that does it. */
+  app?: string;
 }
 
 export interface ConfirmationCard {
@@ -48,6 +52,8 @@ export interface ConfirmationCard {
   connectionName: string;
   rows: CardRow[];
   warnings: string[];
+  /** Messages can't be unsent: the window says so. */
+  final?: boolean;
   /** The confirm button's text, e.g. "Send email". */
   button: string;
   /** Needs a second press: a real issue, or a message that can't be unsent. */

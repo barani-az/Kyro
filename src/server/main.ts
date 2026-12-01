@@ -33,6 +33,12 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/html' });
       return res.end(fs.readFileSync(path.join(root, 'src', 'renderer', 'index.html')));
     }
+    // The page's fonts, from their packages. The pattern keeps the path inside those folders.
+    const font = req.method === 'GET' && url.pathname.match(/^\/fonts\/((inter|instrument-serif|ibm-plex-mono)-latin-\d00-normal\.woff2)$/);
+    if (font) {
+      res.writeHead(200, { 'content-type': 'font/woff2' });
+      return res.end(fs.readFileSync(path.join(root, 'node_modules', '@fontsource', font[2], 'files', font[1])));
+    }
     if (req.method === 'GET' && url.pathname === '/api/connections') return json(res, 200, await app.describe());
     if (req.method === 'GET' && url.pathname === '/api/audit') return json(res, 200, app.audit.list());
     if (req.method === 'POST' && url.pathname === '/api/message') {

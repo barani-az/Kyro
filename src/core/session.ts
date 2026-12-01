@@ -1169,12 +1169,13 @@ function batchCard(plans: { conn: Connection; plan: Plan }[]): CoreToUi {
         ...shared,
         ...cards.map((c, i) => {
           const own = c.rows.filter((r) => !isShared(r.field));
-          return { field: `item${i + 1}`, title: sameKind ? String(i + 1) : c.title.replace(/\?$/, ''), value: own.map((r) => r.value).join(' · '), assumed: own.some((r) => r.assumed) };
+          return { field: `item${i + 1}`, title: sameKind ? String(i + 1) : c.title.replace(/\?$/, ''), value: own.map((r) => r.value).join(' · '), assumed: own.some((r) => r.assumed), app: c.connectionName };
         }),
       ],
       warnings: [...new Set(cards.flatMap((c) => c.warnings))],
       button: sameKind ? `${cards[0].button} (${n})` : `Do all ${n}`,
       guard: cards.some((c) => c.guard),
+      ...(cards.some((c) => c.final) ? { final: true } : {}),
     },
     canConfirm: plans.every((p) => !p.plan.errors.length && !p.conn.readOnly),
     unresolved: [],

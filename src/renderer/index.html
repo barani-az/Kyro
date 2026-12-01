@@ -11,36 +11,51 @@
 </script>
 <style>
   /*
-   * Ledger: paper and ink. A serif for what you read, mono for keys and statuses, one vermilion accent.
-   * Falls back to solid paper; in glass mode the surfaces turn translucent over the system's blur.
+   * Frosted Paper: warm glass over whatever is behind, a serif for ticket titles, mono for labels, one vermilion accent.
+   * Without glass (no system blur) the same colours are used nearly opaque, so text stays readable.
+   * The design's fonts ship with the app (fonts/, copied by the build); nothing is fetched from the network.
    */
+  @font-face { font-family: 'Inter'; font-style: normal; font-weight: 400; font-display: block; src: url('fonts/inter-latin-400-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Inter'; font-style: normal; font-weight: 500; font-display: block; src: url('fonts/inter-latin-500-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Inter'; font-style: normal; font-weight: 600; font-display: block; src: url('fonts/inter-latin-600-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Instrument Serif'; font-style: normal; font-weight: 400; font-display: block; src: url('fonts/instrument-serif-latin-400-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: block; src: url('fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500; font-display: block; src: url('fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2'); }
   :root {
     color-scheme: light dark;
-    --display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-    --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --sans: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --serif: "Instrument Serif", "Sitka Display", Georgia, serif;
     --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
-    --ink: #1b1a17;  --ink-2: #4f4b42;  --ink-3: #6b675d;
-    --rule: rgba(27, 26, 23, .14);  --rule-2: rgba(27, 26, 23, .3);
-    --accent: #c8401e;  --on-ink: #fcfbf7;  --sel: rgba(27, 26, 23, .07);
-    --bg: #fcfbf7;  --layer: #ffffff;  --foot: #f4f1e9;
-    --prog: #1f4e8c;  --done: #2f6b3a;  --warn: #8a4b00;  --bad: #a8321a;
-    --shadow: 0 12px 28px rgba(60, 48, 20, .22), 0 1px 2px rgba(60, 48, 20, .2);
+    --ink: #1b1a17; --body: #2b2925; --sub: #4f4b42; --label: #6b665c;
+    --hair: rgba(27, 26, 23, .08); --dotted: rgba(27, 26, 23, .22); --dash: rgba(27, 26, 23, .2);
+    --sel: rgba(255, 255, 255, .55); --user: rgba(27, 26, 23, .86); --user-ink: #fbf9f4;
+    --slip: rgba(255, 253, 248, .74); --slip-edge: rgba(255, 255, 255, .8); --slip-shadow: 0 0 0 .5px rgba(27, 26, 23, .08), 0 14px 34px -22px rgba(60, 48, 20, .45);
+    --pri: #1b1a17; --pri-ink: #fbf9f4; --pri-key: rgba(251, 249, 244, .16);
+    --chip: rgba(255, 255, 255, .42); --chip-edge: rgba(255, 255, 255, .8);
+    --box: rgba(255, 255, 255, .5); --box-edge: rgba(255, 255, 255, .8); --box-ring: 0 0 0 .5px rgba(27, 26, 23, .08);
+    --accent: #c8401e; --accent-soft: rgba(200, 64, 30, .14); --on-accent: #fff;
+    --live: #7a4a00; --live-dot: #c98a1e; --caution: rgba(201, 138, 30, .16);
+    --bad: #a3321a; --bad-dot: #c8401e; --ok: #5f8f6a; --ok-text: #3f6b4a;
+    --panel: rgba(250, 247, 241, .97); --edge: rgba(27, 26, 23, .1); --shadow: 0 12px 28px rgba(60, 48, 20, .25), 0 1px 2px rgba(60, 48, 20, .2);
+    --out-ease: cubic-bezier(.2, .8, .2, 1);
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --ink: #f2efe7;  --ink-2: #cbc6b9;  --ink-3: #a8a396;
-      --rule: rgba(242, 239, 231, .16);  --rule-2: rgba(242, 239, 231, .34);
-      --accent: #ff8b67;  --on-ink: #1b1a17;  --sel: rgba(242, 239, 231, .1);
-      --bg: #1c1b17;  --layer: #26251f;  --foot: #171612;
-      --prog: #8db6f0;  --done: #7fd097;  --warn: #f0c36a;  --bad: #ff9b85;
-      --shadow: 0 12px 28px rgba(0, 0, 0, .55), 0 1px 2px rgba(0, 0, 0, .5);
+      --ink: #f3eee6; --body: #e7e1d7; --sub: #c9c1b4; --label: #a59d90;
+      --hair: rgba(255, 255, 255, .08); --dotted: rgba(255, 255, 255, .18); --dash: rgba(255, 255, 255, .18);
+      --sel: rgba(255, 255, 255, .07); --user: rgba(243, 238, 230, .92); --user-ink: #1b1a17;
+      --slip: rgba(255, 246, 232, .06); --slip-edge: rgba(255, 255, 255, .1); --slip-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 14px 34px -22px rgba(0, 0, 0, .6);
+      --pri: #f3eee6; --pri-ink: #1b1a17; --pri-key: rgba(27, 26, 23, .12);
+      --chip: rgba(255, 255, 255, .05); --chip-edge: rgba(255, 255, 255, .12);
+      --box: rgba(255, 255, 255, .06); --box-edge: rgba(255, 255, 255, .12); --box-ring: 0 0 0 .5px rgba(0, 0, 0, .4);
+      --accent: #ef7a4e; --accent-soft: rgba(239, 122, 78, .18); --on-accent: #1b1a17;
+      --live: #f0c36a; --live-dot: #e0a940; --caution: rgba(224, 169, 64, .16);
+      --bad: #ff9b85; --bad-dot: #ef7a4e; --ok: #7fc196; --ok-text: #9fd6b2;
+      --panel: rgba(32, 30, 26, .97); --edge: rgba(255, 255, 255, .1); --shadow: 0 12px 28px rgba(0, 0, 0, .55), 0 1px 2px rgba(0, 0, 0, .5);
     }
   }
-  /* Glass: translucent paper over the system's blur. Kept fairly opaque so text stays readable on any wallpaper. */
-  html.glass { --bg: rgba(252, 251, 247, .74); --layer: rgba(255, 255, 255, .55); --foot: rgba(244, 241, 233, .55); --rule: rgba(27, 26, 23, .16); }
-  @media (prefers-color-scheme: dark) {
-    html.glass { --bg: rgba(26, 25, 21, .68); --layer: rgba(255, 255, 255, .06); --foot: rgba(0, 0, 0, .22); }
-  }
+  html.glass { --panel: rgba(252, 250, 246, .56); }
+  @media (prefers-color-scheme: dark) { html.glass { --panel: rgba(36, 33, 29, .58); } }
 
   * { box-sizing: border-box; }
   html, body { margin: 0; background: transparent; }
@@ -48,179 +63,264 @@
   body { padding: 16px; font: 14px/20px var(--sans); color: var(--ink); -webkit-font-smoothing: antialiased; user-select: none; }
   input { user-select: text; }
   html.glass body { padding: 0; }
+  button { font-family: var(--sans); }
 
-  #shell { position: relative; max-width: 668px; margin: 0 auto; background: var(--bg); border: 1px solid var(--rule); border-radius: 6px; box-shadow: var(--shadow); overflow: hidden; }
+  #shell { position: relative; max-width: 560px; margin: 0 auto; background: var(--panel); border: 1px solid var(--edge); border-radius: 24px; box-shadow: var(--shadow); overflow: hidden; }
   html.glass #shell { max-width: none; margin: 0; border-radius: 0; border: 0; box-shadow: none; }
 
-  #bar { -webkit-app-region: drag; display: flex; align-items: center; gap: 14px; height: 60px; padding: 0 12px 0 20px; }
+  /* ---- Launcher ---- */
+  #bar { -webkit-app-region: drag; display: flex; align-items: center; gap: 12px; height: 54px; padding: 0 10px 0 18px; }
   .logo { display: block; flex: none; }
   .prompt { width: 22px; height: 22px; }
-  /* The Kyro icon pulses while a request is running. */
-  #shell.busy .prompt { animation: blink 1.2s ease-in-out infinite; }
-  @keyframes blink { 50% { opacity: .35; } }
-  #input { -webkit-app-region: no-drag; flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: 400 18px/24px var(--display); caret-color: var(--accent); }
-  #input::placeholder { color: var(--ink-3); }
-  .kbd { display: inline-flex; align-items: center; justify-content: center; height: 20px; min-width: 20px; padding: 0 6px; font: 500 11px/1 var(--mono); color: var(--ink-2); border: 1px solid var(--rule-2); border-radius: 3px; flex: none; }
-  #toggle, #hist { -webkit-app-region: no-drag; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--ink-2); cursor: pointer; }
-  #toggle:hover, #hist:hover { background: var(--sel); }
+  #shell.busy .prompt { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  #input { -webkit-app-region: no-drag; flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: 400 16px/22px var(--sans); letter-spacing: -.01em; caret-color: var(--accent); }
+  #input::placeholder { color: var(--label); }
+  .kbd { display: inline-grid; place-items: center; height: 22px; min-width: 22px; padding: 0 7px; border-radius: 7px; background: var(--chip); border: 1px solid var(--chip-edge); box-shadow: 0 0 0 .5px var(--hair); font: 500 11px/1 var(--mono); color: var(--body); flex: none; }
+  .icon { -webkit-app-region: no-drag; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--label); cursor: pointer; flex: none; }
+  .icon:hover { background: var(--sel); color: var(--ink); }
+  .icon[hidden] { display: none; }
   #toggle svg { transition: transform .15s; }
   #toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
-  #toggle:focus-visible, #hist:focus-visible, .btn:focus-visible, .opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button:focus-visible, .opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-  /* Indeterminate progress line along the bottom of the input bar while a request is running. */
-  #prog { position: absolute; left: 0; right: 0; top: 59px; height: 2px; overflow: hidden; opacity: 0; transition: opacity .15s; pointer-events: none; }
+  #prog { position: absolute; left: 18px; right: 18px; top: 53px; height: 1px; overflow: hidden; opacity: 0; transition: opacity .15s; pointer-events: none; }
   #prog::before { content: ''; position: absolute; top: 0; height: 100%; width: 26%; background: var(--accent); animation: slide 1.15s cubic-bezier(.4, 0, .2, 1) infinite; }
   #shell.busy #prog { opacity: 1; }
   @keyframes slide { from { left: -26%; } to { left: 100%; } }
 
-  #out { border-top: 1px solid var(--rule); padding: 14px 20px 16px; display: flex; flex-direction: column; gap: 14px; max-height: min(470px, var(--out-max, 470px)); overflow-y: auto; }
+  #out { border-top: 1px solid var(--hair); padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 14px; max-height: min(470px, var(--out-max, 470px)); overflow-y: auto; }
   /* --out-max comes from the main process (how much screen is left below the window), never from the
      window's own height: that would shrink the window as its content shrinks, in a loop. */
   #out[hidden], #foot[hidden] { display: none; }
   #out::-webkit-scrollbar { width: 10px; }
-  #out::-webkit-scrollbar-thumb { background: var(--rule-2); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+  #out::-webkit-scrollbar-thumb { background: var(--dotted); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
 
-  .label { font: 500 11px/16px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); margin: 0 0 4px 8px; }
-  .echo { display: flex; align-items: baseline; gap: 10px; font: 400 14px/20px var(--sans); color: var(--ink-2); }
-  .echo::before { content: ">"; font: 600 13px/1 var(--mono); color: var(--accent); flex: none; }
-  .meta { font-size: 13px; line-height: 18px; color: var(--ink-3); }
-  .draft { font: 400 11.5px/18px var(--mono); color: var(--ink-2); }
-  .draft b { font-weight: 400; color: var(--ink-3); }
-  .draft span + span::before { content: '/'; margin: 0 9px; color: var(--ink-3); }
-  .q-text { font: 600 16px/22px var(--sans); margin: 0 0 4px 8px; white-space: pre-line; }
+  .label { font: 500 10.5px/16px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--label); margin: 0 0 6px 10px; }
+  .meta { font-size: 12.5px; line-height: 18px; color: var(--label); }
+  .stamp-time { align-self: center; font: 500 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--label); }
+  .draft { font: 400 11px/18px var(--mono); color: var(--sub); }
+  .draft b { font-weight: 400; color: var(--label); }
+  .draft span + span::before { content: '·'; margin: 0 8px; color: var(--label); }
+  .q-text { font: 500 14.5px/22px var(--sans); margin: 0 0 6px; white-space: pre-line; }
 
-  /* The assistant's own words: help, analysis, and why it chose what it chose. */
-  .assist { display: flex; flex-direction: column; gap: 10px; }
-  .say { font: 400 15px/22px var(--sans); }
-  .why { display: flex; align-items: baseline; gap: 10px; font-size: 13px; line-height: 19px; color: var(--ink-2); }
-  .why .stamp { font: 600 10.5px/14px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); border: 1px solid var(--rule-2); border-radius: 2px; padding: 0 6px; flex: none; }
+  /* Your messages are bubbles on the right; Kyro speaks in plain text on the left. */
+  .echo { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 78%; padding: 11px 15px; border-radius: 18px 18px 6px 18px; background: var(--user); color: var(--user-ink); font-size: 14px; line-height: 21px; overflow-wrap: anywhere; }
+  .assist { align-self: flex-start; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; max-width: 100%; }
+  .say { font: 400 14.5px/23px var(--sans); color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .why { align-self: stretch; display: flex; align-items: baseline; gap: 10px; padding-top: 10px; border-top: 1px dotted var(--dotted); font-size: 12.5px; line-height: 18px; color: var(--sub); }
+  .why .stamp { font: 500 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--label); flex: none; }
+
+  /* ---- Buttons and chips ---- */
+  .actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; height: 38px; padding: 0 16px; font: 500 13.5px/1 var(--sans); color: var(--body); background: var(--chip); border: 1px solid var(--chip-edge); box-shadow: 0 0 0 .5px var(--hair); border-radius: 19px; cursor: pointer; transition: transform 90ms ease-out, background-color .15s; }
+  .btn:hover { background: var(--sel); }
+  .btn:active { transform: scale(.95); }
+  .btn:disabled { opacity: .38; cursor: default; }
+  .btn.primary { color: var(--pri-ink); background: var(--pri); border-color: transparent; }
+  .btn.primary:hover { filter: brightness(1.18); }
+  .btn.primary .key { display: grid; place-items: center; height: 20px; min-width: 20px; margin-right: -6px; border-radius: 10px; background: var(--pri-key); font: 500 11px/1 var(--mono); }
+  .btn.primary[data-armed] { color: var(--live); background: var(--caution); filter: none; }
+  .btn.quiet { background: transparent; border-color: transparent; box-shadow: none; color: var(--label); padding: 0 8px; }
+  .btn.quiet:hover { color: var(--ink); }
+  .actions .btn.quiet:last-child { margin-left: auto; }
   .sug { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sug .btn { height: 32px; padding: 0 14px; border-radius: 16px; font-size: 12.5px; }
 
-  /* An attached screenshot: a thumbnail chip in the bar, like a pasted image in a chat. */
-  .att { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px 0 4px; border: 1px dashed var(--rule-2); border-radius: 3px; font: 500 11px/1 var(--mono); color: var(--ink); flex: none; }
+  /* ---- Rows: choices, commands, suggestions, history ---- */
+  .opts { display: flex; flex-direction: column; gap: 2px; }
+  .opt { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 6px 10px; border-radius: 12px; cursor: pointer; }
+  .opt:hover, .opt.sel { background: var(--sel); }
+  .opt .n { flex: none; width: 72px; font: 500 11.5px/1 var(--mono); color: var(--ink); }
+  .opt .n svg { display: block; color: var(--sub); }
+  .opt .n.icon-cell { width: 17px; }
+  .opt.fail .n { color: var(--bad); }
+  .opt .t { flex: 1; min-width: 0; font: 400 14px/20px var(--sans); color: var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .opt .d { flex: none; font: 400 11px/1 var(--mono); color: var(--label); }
+  .opt .d.app { font-weight: 500; font-size: 10.5px; letter-spacing: .1em; }
+  .question .opt .n { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 7px; background: var(--chip); border: 1px solid var(--chip-edge); box-shadow: 0 0 0 .5px var(--hair); font-size: 11px; color: var(--body); }
+
+  /* ---- The ticket slip ---- */
+  .slip { border-radius: 18px; background: var(--slip); border: 1px solid var(--slip-edge); box-shadow: var(--slip-shadow); }
+  .slip-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px 12px; font: 500 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--sub); }
+  .slip-head .kind { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .marker { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--live); }
+  .marker::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--live-dot); }
+  .perf { margin: 0 18px; border-top: 1px dashed var(--dash); }
+  .slip-title { padding: 14px 18px 4px; font: 400 23px/28px var(--serif); color: var(--ink); overflow-wrap: anywhere; }
+  .slip-text { padding: 0 18px 4px; font-size: 13.5px; line-height: 20px; color: var(--sub); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 86px; overflow-y: auto; }
+  .props { margin: 0; padding: 4px 18px; }
+  .props .r { display: flex; align-items: baseline; gap: 14px; padding: 8px 0; border-bottom: 1px dotted var(--dotted); }
+  .props .r:last-child { border-bottom: 0; }
+  .props dt { width: 92px; flex: none; font: 500 10.5px/18px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--label); }
+  .props dd { margin: 0; flex: 1; min-width: 0; font: 400 13.5px/18px var(--sans); max-height: 66px; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .tag { margin-left: 8px; font: 500 10px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--live); }
+  .card { display: flex; flex-direction: column; gap: 10px; }
+  .slip .actions { padding: 10px 14px 14px; }
+
+  /* A note: a dot, a small mono word, then plain text. */
+  .note { display: flex; align-items: baseline; gap: 10px; padding: 2px 4px; font-size: 13px; line-height: 19px; color: var(--sub); overflow-wrap: anywhere; }
+  .note .stamp { display: inline-flex; align-items: center; gap: 6px; flex: none; font: 500 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+  .note .stamp::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+  .note.warn .stamp { color: var(--live); } .note.bad .stamp { color: var(--bad); } .note.ok .stamp { color: var(--ok-text); }
+  .note.bad { animation: shake .3s ease-in-out; }
+  .note a { color: var(--ink); margin-left: 8px; text-underline-offset: 3px; }
+
+  .done { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+  .done .tick { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 50%; background: var(--ok); color: var(--user-ink); }
+  .done .tick path { stroke-dasharray: 24; animation: draw .42s ease-out both; }
+  .done .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .done .stamp { font: 500 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ok-text); }
+  .done .k { font-size: 13.5px; line-height: 19px; overflow-wrap: anywhere; }
+  .done a { flex: none; display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--chip); border: 1px solid var(--chip-edge); box-shadow: 0 0 0 .5px var(--hair); color: var(--body); font: 500 12px/1 var(--sans); text-decoration: none; }
+
+  .signin { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; }
+  .signin h4 { margin: 0; font: 500 14.5px/20px var(--sans); }
+  .signin-code { padding: 10px 14px; border-radius: 14px; border: 1px dashed var(--dash); font: 500 23px/1.2 var(--mono); letter-spacing: .16em; user-select: all; }
+
+  /* An attached screenshot: a thumbnail chip. */
+  .att { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px; border-radius: 10px; background: var(--chip); border: 1px solid var(--chip-edge); box-shadow: 0 0 0 .5px var(--hair); font-size: 12px; font-weight: 500; flex: none; }
   .att[hidden] { display: none; }
-  .att img, .thumb { width: 44px; height: 26px; object-fit: cover; border: 1px solid var(--rule-2); border-radius: 2px; flex: none; background: var(--layer); }
-  .att button { -webkit-app-region: no-drag; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--ink-2); cursor: pointer; }
+  .att img, .thumb { width: 42px; height: 26px; object-fit: cover; border-radius: 6px; flex: none; background: var(--box); }
+  .att button { -webkit-app-region: no-drag; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--label); cursor: pointer; }
   .att button:hover { background: var(--sel); }
   .preview { display: flex; flex-direction: column; gap: 8px; }
-  .preview img { align-self: flex-start; max-width: 320px; max-height: 170px; object-fit: contain; border: 1px solid var(--rule-2); border-radius: 3px; }
-  .sug .btn { height: 30px; padding: 0 12px; font-weight: 500; }
+  .preview img { align-self: flex-start; max-width: 320px; max-height: 170px; object-fit: contain; border-radius: 12px; border: 1px solid var(--slip-edge); }
+  .echo .thumb { width: 180px; height: 104px; }
 
-  /* Ledger rows: dotted rules, a mono key, a serif title. */
-  .opts { display: flex; flex-direction: column; }
-  .opt { display: flex; align-items: baseline; gap: 14px; padding: 10px 8px; border-bottom: 1px dotted var(--rule-2); cursor: pointer; }
-  .opt:last-child { border-bottom: 0; }
-  .opt:hover { background: var(--sel); }
-  .opt.sel { background: var(--sel); }
-  .opt.sel .t { font-weight: 500; }
-  .opt .n { font: 600 12px/1 var(--mono); width: 56px; flex: none; color: var(--ink-2); }
-  .opt.sel .n { color: var(--accent); }
-  .opt.fail .n { color: var(--bad); }
-  .opt .t { flex: 1; min-width: 0; font: 400 15px/22px var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .opt .d { font-size: 12px; color: var(--ink-3); flex: none; }
-
-  /* The ticket slip. */
-  .slip { border-top: 3px double var(--ink); padding-top: 12px; }
-  .slip h4 { margin: 0 0 6px; font: 600 16px/22px var(--sans); }
-  .props { margin: 0; }
-  .signin-code { font: 600 24px/1.3 var(--mono); letter-spacing: 0.08em; user-select: all; margin: 4px 0 2px; }
-  .props .r { display: flex; align-items: baseline; gap: 14px; padding: 7px 0; border-bottom: 1px dotted var(--rule-2); }
-  .props .r:last-child { border-bottom: 0; }
-  .props dt { width: 104px; flex: none; font: 400 12px/22px var(--mono); text-transform: lowercase; color: var(--ink-3); }
-  .props dd { margin: 0; flex: 1; font: 400 15px/22px var(--sans); overflow-wrap: anywhere; white-space: pre-wrap; }
-  .tag { margin-left: 10px; font: 600 10.5px/14px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--warn); border: 1px solid currentColor; border-radius: 2px; padding: 0 6px; }
-
-  /* Notes: a labelled box, like a margin note on a printed slip. */
-  .note { display: flex; align-items: baseline; gap: 12px; padding: 8px 12px; border: 1px solid var(--rule-2); border-radius: 3px; background: var(--layer); }
-  .note .stamp { font: 600 10.5px/14px var(--mono); letter-spacing: .06em; text-transform: uppercase; border: 1px solid currentColor; border-radius: 2px; padding: 0 6px; flex: none; }
-  .note.warn .stamp { color: var(--warn); } .note.bad .stamp { color: var(--bad); }
-  .note.ok .stamp { color: var(--done); }
-  .note a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--accent); margin-left: 12px; }
-
-  .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .btn { height: 34px; padding: 0 16px; font: 600 14px/1 var(--sans); color: var(--ink); background: transparent; border: 1px solid var(--ink); border-radius: 4px; cursor: pointer; }
-  .btn:hover { background: var(--sel); }
-  .btn.primary { color: var(--on-ink); background: var(--ink); }
-  .btn.primary:hover { filter: brightness(1.18); }
-  .btn.quiet { border-color: transparent; font-weight: 500; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
-
-  .done { border-top: 3px double var(--ink); padding-top: 12px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 14px; }
-  .done .stamp { font: 600 10.5px/14px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--done); border: 1px solid currentColor; border-radius: 2px; padding: 1px 6px; }
-  .done .k { font: 600 15px/22px var(--mono); }
-  .done a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--accent); }
-
-  #foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; white-space: nowrap; height: 34px; padding: 0 20px; border-top: 1px solid var(--rule); background: var(--foot); color: var(--ink-2); font: 400 11px/1 var(--mono); }
-  #pills, #keys { display: flex; align-items: center; gap: 16px; min-width: 0; }
+  #foot { display: flex; align-items: center; justify-content: space-between; gap: 14px; white-space: nowrap; height: 36px; padding: 0 22px 4px; color: var(--label); font-size: 12px; }
+  #pills, #keys { display: flex; align-items: center; gap: 14px; min-width: 0; }
   #pills { overflow: hidden; }
-  #pills .d { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--bad); }
-  #pills .d.ok { background: var(--done); }
-  #pills .warnnote { color: var(--warn); }
+  #pills .d { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; background: var(--bad-dot); }
+  #pills .d.ok { background: var(--ok); }
+  #pills .warnnote { color: var(--live); }
+  #keys { font: 500 11px/1 var(--mono); }
   #keys span { display: inline-flex; align-items: center; gap: 6px; }
-  #keys .kbd { height: 18px; font-size: 10px; }
-
-  /* ---- Chat mode: header, bubbles, message box at the bottom ---- */
-  #head { display: none; }
-  #send { -webkit-app-region: no-drag; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--ink); color: var(--on-ink); cursor: pointer; flex: none; }
-  #send[hidden] { display: none; }
-
-  #shell.chat { display: flex; flex-direction: column; height: min(580px, var(--chat-max, 580px)); }
-  #shell.chat #head { order: 0; -webkit-app-region: drag; display: flex; align-items: center; gap: 8px; height: 42px; flex: none; padding: 0 10px 0 16px; border-bottom: 1px solid var(--rule); }
-  #head .who { flex: 1; display: flex; align-items: center; gap: 8px; font: 600 13px/1 var(--sans); }
-  #head .logo { width: 18px; height: 18px; }
-  #head button { -webkit-app-region: no-drag; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); font: 500 12px/1 var(--sans); cursor: pointer; }
-  #head button:hover { background: var(--sel); color: var(--ink); }
-  #shell.chat #out { order: 1; flex: 1; min-height: 0; max-height: none; border-top: 0; padding: 14px 16px 10px; gap: 10px; }
-  #shell.chat #out > :first-child { margin-top: auto; } /* a short conversation sits just above the message box */
-  #shell.chat #out > * { flex: none; }
-  #shell.chat #bar { order: 2; height: auto; flex: none; margin: 0 12px 10px; padding: 6px 6px 6px 16px; gap: 8px; border: 1px solid var(--rule-2); border-radius: 22px; background: var(--layer); }
-  #shell.chat #bar:focus-within { border-color: var(--accent); }
-  #shell.chat #bar .prompt, #shell.chat #kb, #shell.chat #toggle { display: none; }
-  #shell.chat #input { font-size: 15px; }
-  #shell.chat #prog { display: none; } /* the typing bubble shows work in progress */
-  #shell.chat #foot { order: 4; flex: none; }
-  #shell.chat #bar { order: 3; }
-  #shell.chat #cmds { order: 2; flex: none; margin: 0 12px 6px; padding: 4px; border: 1px solid var(--rule-2); border-radius: 14px; background: var(--layer); }
+  #keys .kbd { height: 18px; min-width: 18px; padding: 0 5px; font-size: 10px; border-radius: 5px; }
 
   /* The command list that opens when the message starts with "/". */
-  #cmds { border-top: 1px solid var(--rule); padding: 6px 12px; }
+  #cmds { border-top: 1px solid var(--hair); padding: 8px; }
   #cmds[hidden] { display: none; }
-  #cmds .opt { padding: 7px 8px; }
-  #cmds .opt .n { width: 72px; }
-  #cmds .opt .t { font-size: 14px; }
 
-  /* Your messages on the right, the assistant's on the left. */
-  .echo { align-self: flex-end; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 78%; padding: 8px 13px; border-radius: 16px 16px 4px 16px; background: var(--ink); color: var(--on-ink); overflow-wrap: anywhere; }
-  .echo::before { content: none; }
-  .echo .thumb { width: 180px; height: 104px; }
-  .assist { align-self: flex-start; align-items: flex-start; max-width: 90%; gap: 6px; }
-  .say { padding: 9px 13px; border-radius: 16px 16px 16px 4px; background: var(--layer); border: 1px solid var(--rule); font: 400 14px/21px var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .why { padding-left: 4px; font-size: 12px; line-height: 17px; }
-  .sug { gap: 6px; }
-  .sug .btn { height: 28px; padding: 0 12px; border-radius: 14px; border-color: var(--rule-2); font: 500 12.5px/1 var(--sans); }
-  #shell.chat .meta { align-self: center; text-align: center; font-size: 11.5px; }
-  #shell.chat .draft { align-self: flex-start; padding-left: 4px; }
-  #shell.chat .question, #shell.chat .card, #shell.chat .note, #shell.chat .done, #shell.chat .preview { align-self: flex-start; width: 94%; }
-  #shell.chat .question, #shell.chat .card, #shell.chat .done { padding: 10px 12px; border: 1px solid var(--rule); border-radius: 16px 16px 16px 4px; background: var(--layer); }
-  #shell.chat .question .q-text { margin: 0 0 4px; font-size: 14px; }
-  #shell.chat .question .opt { padding: 7px 8px; }
-  #shell.chat .question .opt .n { width: 18px; }
-  #shell.chat .question .opt .t { font-size: 14px; }
-  #shell.chat .card .slip { border-top: 0; padding-top: 0; }
-  #shell.chat .card .slip h4 { font-size: 14px; }
-  #shell.chat .card .props dd { font-size: 14px; max-height: 66px; overflow-y: auto; white-space: pre-wrap; }
+  /* ---- Conversation: header, messages, a pill-shaped message box ---- */
+  #head { display: none; }
+  #send { -webkit-app-region: no-drag; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); cursor: pointer; flex: none; transition: transform 90ms ease-out, opacity .15s; }
+  #send:active { transform: scale(.95); }
+  #send.idle { opacity: .45; }
+  #send[hidden] { display: none; }
 
-  .typing { align-self: flex-start; display: flex; gap: 4px; padding: 12px 14px; border-radius: 16px 16px 16px 4px; background: var(--layer); border: 1px solid var(--rule); }
-  .typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); animation: dot 1.2s infinite; }
-  .typing i:nth-child(2) { animation-delay: .15s; }
-  .typing i:nth-child(3) { animation-delay: .3s; }
-  @keyframes dot { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
+  #shell.chat { display: flex; flex-direction: column; height: min(600px, var(--chat-max, 600px)); }
+  #shell.chat #head { order: 0; -webkit-app-region: drag; display: flex; align-items: center; gap: 10px; height: 60px; flex: none; padding: 0 12px 0 22px; }
+  #head .who { flex: 1; display: flex; align-items: center; gap: 10px; font: 600 14px/1 var(--sans); }
+  #head .logo { width: 20px; height: 20px; }
+  #shell.chat #out { order: 1; flex: 1; min-height: 0; max-height: none; border-top: 0; padding: 8px 24px 16px; gap: 16px; }
+  #shell.chat #out > :first-child { margin-top: auto; } /* a short conversation sits just above the message box */
+  #shell.chat #out > * { flex: none; }
+  #shell.chat #cmds { order: 2; flex: none; margin: 0 14px 8px; border: 1px solid var(--slip-edge); border-radius: 20px; background: var(--slip); box-shadow: var(--slip-shadow); }
+  #shell.chat #bar { order: 3; height: auto; min-height: 52px; flex: none; margin: 0 14px 8px; padding: 6px 8px 6px 20px; gap: 6px; border-radius: 26px; background: var(--box); border: 1px solid var(--box-edge); box-shadow: var(--box-ring); }
+  #shell.chat #bar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+  #shell.chat #bar .prompt, #shell.chat #kb, #shell.chat #toggle { display: none; }
+  #shell.chat #input { font-size: 14.5px; line-height: 20px; letter-spacing: 0; }
+  #shell.chat #prog { display: none; } /* the thinking dots show work in progress */
+  #shell.chat #foot { order: 4; flex: none; }
+  #shell.chat .meta { align-self: center; text-align: center; }
+  #shell.chat .draft { align-self: flex-start; }
+  #shell.chat .question, #shell.chat .card, #shell.chat .done, #shell.chat .signin, #shell.chat .preview { align-self: stretch; }
 
-  /* Kyro's icon beside each of its messages in the chat; everything on its side lines up with the bubbles. */
-  #shell.chat #out > :not(.echo, .meta) { margin-left: 30px; }
-  #shell.chat #out > :is(.question, .card, .note, .done, .preview) { width: calc(94% - 30px); }
-  #shell.chat #out > :is(.assist, .typing, .question, .card, .done, .note, .slip) { position: relative; }
-  #shell.chat #out > :is(.assist, .typing, .question, .card, .done, .note, .slip)::before { content: ""; position: absolute; left: -30px; top: 0; width: 22px; height: 22px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3Cmask id='key' maskUnits='userSpaceOnUse' x='0' y='0' width='24' height='24'%3E%3Crect width='24' height='24' fill='%23fff'/%3E%3Crect x='5.6' y='5' width='12.8' height='11.8' rx='2.4' fill='none' stroke='%23000' stroke-width='1.3'/%3E%3Cpath transform='translate%2812 10.9%29 scale%28.92%29' d='M-2.6 -3.4V3.4M-2.6 1.2 2.4 -3.4M-.8 -.46 2.6 3.4' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/mask%3E%3C/defs%3E%3Crect width='100' height='100' rx='22.5' fill='%23f0582a'/%3E%3Cg transform='translate%2812 12%29 scale%283.166667%29'%3E%3Crect mask='url%28%23key%29' x='3.5' y='3.5' width='17' height='17' rx='3.8' fill='%23fcfbf7'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }
-  #shell.chat :is(.say, .typing, .question, .card, .done) { border-radius: 4px 16px 16px 16px; } /* the corner nearest the icon */
+  .typing { align-self: flex-start; display: flex; gap: 5px; padding: 6px 0; }
+  .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--sub); animation: dot 1.4s ease-in-out infinite; }
+  .typing i:nth-child(2) { animation-delay: .2s; }
+  .typing i:nth-child(3) { animation-delay: .4s; }
+  @keyframes dot { 0%, 100% { opacity: .25; } 35% { opacity: 1; } }
+
+  /* Motion: slow in, settle softly, nothing bounces. */
+  #out > .echo, #out > .assist, #out > .question, #out > .note:not(.bad), #out > .signin { animation: rise .22s var(--out-ease) both; }
+  #out > .card { animation: slip .32s var(--out-ease) both; }
+  #out > .done { animation: slip .42s var(--out-ease) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+  @keyframes slip { from { opacity: 0; transform: translateY(14px); } }
+  @keyframes draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+  @keyframes shake { 25% { transform: translateX(-3px); } 50% { transform: translateX(3px); } 75% { transform: translateX(-2px); } }
+  /* The launcher: just the request, a screenshot, three examples and one status line. */
+  #shell:not(.chat) #kb, #shell:not(.chat) #hist, #shell:not(.chat) #toggle, #shell.chat #hist { display: none; }
+  #shell:not(.chat) #out { border-top: 0; margin: 0 10px; padding: 14px 2px 8px; border-top: 1px solid var(--hair); gap: 2px; }
+  #shell:not(.chat) .opt.home { min-height: 46px; border-radius: 14px; gap: 14px; padding: 0 12px; }
+  #shell:not(.chat) #foot { height: auto; padding: 4px 24px 18px; }
+  .runkeys { font: 500 11px/1 var(--mono); }
+  .auto { color: var(--live); }
+  #shell.chat #foot { display: none; }
+  #autohint { display: none; }
+  #shell.chat #autohint.on { display: block; order: 4; flex: none; margin: -2px 0 8px; text-align: center; font: 500 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--live); }
+  #cmds .opt .k { flex: none; font: 500 11px/1 var(--mono); color: var(--label); }
+  .draft { display: none; }
+
+  .marker.final { color: var(--bad); }
+  .marker.final::before { background: var(--bad-dot); }
+  .slip-heading { padding: 12px 18px 2px; font: 500 14.5px/20px var(--sans); }
+  .slip-body { padding: 6px 18px; font-size: 13px; line-height: 19px; color: var(--sub); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 130px; overflow-y: auto; }
+  .lines { padding: 4px 18px; }
+  .line-item { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px dotted var(--dotted); font-size: 13px; line-height: 18px; }
+  .line-item:last-child { border-bottom: 0; }
+  .line-item svg { flex: none; color: var(--sub); }
+  .line-item .t { flex: 1; min-width: 0; }
+  .line-item .app { flex: none; font: 500 9.5px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--label); }
+  .slip .actions .btn.plain { background: transparent; border-color: transparent; box-shadow: none; color: var(--ink); padding: 0 14px; }
+
+  .question .opt .code { flex: none; font: 500 12px/1 var(--mono); letter-spacing: .06em; }
+  .question .opt .code + .t { color: var(--sub); font-size: 13.5px; }
+  .or { display: flex; align-items: center; gap: 8px; padding: 4px 10px 0; font-size: 12.5px; color: var(--label); }
+  .or .btn.quiet { margin-left: auto; height: 28px; font-size: 12.5px; }
+
+  /* The ticket's title is a plain underlined link, not a chip. */
+  .done .what a.k { display: inline; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; font: 400 13.5px/19px var(--sans); }
+  .done .k a, a.k { color: inherit; text-decoration: underline; text-decoration-color: var(--dash); text-underline-offset: 3px; }
+  .sug a.btn { text-decoration: none; height: 32px; padding: 0 14px; border-radius: 16px; font-size: 12.5px; gap: 6px; }
+
+  .problem { align-self: stretch; display: flex; flex-direction: column; gap: 10px; animation: shake .3s ease-in-out; }
+  .problem .head { display: flex; align-items: center; gap: 10px; font-size: 14.5px; font-weight: 500; }
+  .problem .head::before { content: ''; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--bad-dot); }
+  .problem p { margin: 0; font-size: 13px; line-height: 19px; color: var(--sub); overflow-wrap: anywhere; }
+  .problem .btn { height: 34px; border-radius: 17px; font-size: 12.5px; }
+
+  .codebox { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-radius: 14px; background: var(--slip); border: 1px dashed var(--dash); }
+  .codebox .signin-code { flex: 1; padding: 0; border: 0; }
+  .signin .actions { padding: 0; }
+  .signin .actions .btn.quiet:last-child { margin-left: 0; }
+  .waiting { font: 500 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--label); }
+
+  .hist-head { display: flex; align-items: center; margin: 0 4px 4px; }
+  .hist-head .label { flex: 1; margin: 0; }
+  .hist-head .count { font-size: 12px; color: var(--label); }
+  .opt.past { min-height: 50px; }
+  .opt.past .t { font-size: 13px; }
+
+  .connect { align-self: stretch; display: flex; flex-direction: column; gap: 12px; }
+  .connect h3 { margin: 0; font: 400 24px/28px var(--serif); }
+  .connect > p { margin: 0; font-size: 13px; line-height: 19px; color: var(--sub); }
+  .connect .slip { padding: 4px 14px; }
+  .tool { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px dotted var(--dotted); }
+  .tool:last-child { border-bottom: 0; }
+  .tool .dot { width: 7px; height: 7px; flex: none; border-radius: 50%; border: 1.5px solid var(--label); }
+  .tool .dot.on { border: 0; background: var(--ok); }
+  .tool .dot.again { border: 0; background: var(--live-dot); }
+  .tool .who2 { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .tool .who2 b { font-size: 13.5px; font-weight: 500; }
+  .tool .who2 span { font-size: 12px; color: var(--label); overflow-wrap: anywhere; }
+  .tool .btn { height: 32px; font-size: 12.5px; }
+  .switchrow { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--body); cursor: pointer; border: 0; background: transparent; padding: 4px 0; }
+  .switch { position: relative; width: 32px; height: 18px; flex: none; border-radius: 9px; background: var(--dotted); transition: background-color .15s; }
+  .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--pri-ink); transition: transform .15s var(--out-ease); }
+  .switchrow[aria-checked='true'] .switch { background: var(--pri); }
+  .switchrow[aria-checked='true'] .switch::after { transform: translateX(14px); }
+
+  @media (prefers-reduced-motion: reduce) {
+    @keyframes rise { from { opacity: 0; } }
+    @keyframes slip { from { opacity: 0; } }
+    @keyframes shake { from { opacity: 0; } }
+    .btn:active, #send:active { transform: none; }
+    #prog::before { animation: none; }
+    .done .tick path { animation: none; }
+  }
 </style>
 </head>
 <body>
@@ -241,28 +341,30 @@
 <div id="shell">
   <div id="head">
     <span class="who"><svg class="logo" aria-hidden="true"><use href="#kyro"/></svg>Kyro</span>
-    <button type="button" id="newchat" title="New chat (Ctrl+N)">New chat</button>
-    <button type="button" id="closebtn" aria-label="Hide" title="Hide (Esc)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
+    <button type="button" class="icon" id="newchat" aria-label="New chat" title="New chat (Ctrl+N)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button type="button" class="icon" id="closebtn" aria-label="Hide" title="Hide (Esc)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
   <div id="bar">
     <svg class="logo prompt" aria-hidden="true"><use href="#kyro"/></svg>
-    <input id="input" type="text" autocomplete="off" spellcheck="false" placeholder="Describe a task or a problem" aria-label="Request">
+    <input id="input" type="text" autocomplete="off" spellcheck="false" placeholder="What needs doing?" aria-label="Request">
     <span class="att" id="att" hidden title="This screenshot goes to Gemini only when you press Enter">
       <img id="attimg" alt="Attached screenshot"><span>screenshot</span>
       <button type="button" id="attx" aria-label="Remove the screenshot"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
     </span>
     <span class="kbd" id="kb">Esc</span>
+    <button type="button" class="icon" id="shotbtn" aria-label="Take a screenshot" title="Take a screenshot" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15M9.5 12h5M12 9.5v5"/></svg></button>
     <button type="button" id="send" aria-label="Send" title="Send (Enter)" hidden><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg></button>
-    <button id="hist" type="button" aria-label="History (Ctrl+H)" title="History (Ctrl+H)">
+    <button id="hist" class="icon" type="button" aria-label="History (Ctrl+H)" title="History (Ctrl+H)">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2.1 1.3"/></svg>
     </button>
-    <button id="toggle" type="button" aria-label="Show suggestions and recent tickets" aria-expanded="false" title="Suggestions (Down arrow)">
+    <button id="toggle" class="icon" type="button" aria-label="Show suggestions and recent tickets" aria-expanded="false" title="Suggestions (Down arrow)">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6"/></svg>
     </button>
   </div>
   <div id="prog"></div>
   <div id="cmds" hidden role="listbox" aria-label="Commands"></div>
   <div id="out" hidden aria-live="polite"></div>
+  <div id="autohint">Creates complete tickets without asking</div>
   <div id="foot" hidden><div id="pills"></div><div id="keys"></div></div>
 </div>
 <script>
@@ -292,6 +394,10 @@ const transport = bridge
   : { send: post('/api/message'), connections: () => fetch('/api/connections').then(r => r.json()), audit: () => fetch('/api/audit').then(r => r.json()) };
 
 let busy = false;
+let autoCreate = false;
+let lastSent = '';     // the last thing sent, for "Try again"
+let lastTitle = '';    // the summary on the last card, named again when it is created
+const svg = (d, size, width = 1.6) => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + width + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>';
 let pending = null;     // the question waiting for an answer
 let questionEl = null;
 let draftEl = null;
@@ -312,11 +418,19 @@ function el(tag, props = {}, ...kids) {
 }
 const kbd = t => el('span', { class: 'kbd', text: t });
 
-function show() { out.hidden = false; foot.hidden = false; if (!suggestOpen && !histOpen && !shell.classList.contains('chat')) { shell.classList.add('chat'); hint(); } }
-const CARD_PLACEHOLDER = 'Say "create it", or tell me what to change';
+function show() {
+  out.hidden = false; foot.hidden = false;
+  if (suggestOpen || histOpen || shell.classList.contains('chat')) return;
+  shell.classList.add('chat');
+  if (!out.querySelector('.stamp-time')) out.prepend(el('div', { class: 'stamp-time', text: 'Today · ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }));
+  hint();
+}
+const CARD_PLACEHOLDER = 'Reply, or change something';
 let cardEl = null;
 let stashed = null;     // the conversation, parked while suggestions or history are on screen
 
+// The launcher shows its examples whenever nothing else is on screen.
+function home() { if (!shell.classList.contains('chat') && !histOpen && !suggestOpen) showSuggestions(); }
 function reset() {
   out.replaceChildren(); out.hidden = true; foot.hidden = true;
   pending = null; questionEl = null; draftEl = null; cardEl = null; cardAct = null; opts = []; sel = -1; suggestOpen = false; histOpen = false; stashed = null;
@@ -393,11 +507,13 @@ function hint() {
   const typed = Boolean(input.value.trim() || images.length);
   const chat = shell.classList.contains('chat');
   kb.textContent = typed ? 'Enter' : 'Esc';
-  sendBtn.hidden = !(chat && typed);
+  sendBtn.hidden = !chat;
+  sendBtn.classList.toggle('idle', !typed);
   input.placeholder = images.length ? 'Add a note, or press Enter to send'
     : cardAct ? CARD_PLACEHOLDER
     : pending ? (pending.choices.length ? 'Choose an option or type an answer' : 'Type your answer')
-    : chat ? 'Type a message' : DEFAULT_PLACEHOLDER;
+    : chat ? 'Reply, or change something' : DEFAULT_PLACEHOLDER;
+  if (!chat && !histOpen && !cmds.length) { document.getElementById('keys').replaceChildren(el('span', { class: 'runkeys', text: '↵ run · esc' })); return; }
   const keys = cmds.length ? [['↑↓', 'move'], ['Enter', 'run'], ['Tab', 'complete'], ['Esc', 'dismiss']]
     : pending ? [['↑↓', 'choose'], ['Enter', 'select'], ['Esc', 'close']]
     : cardAct ? [['Enter', 'create'], ['Esc', 'close']]
@@ -428,6 +544,15 @@ async function send(msg) {
   input.focus();
 }
 
+// Something that didn't work: what happened, and a way on.
+function problem(title, text) {
+  const retry = lastSent;
+  const row = el('div', { class: 'actions' });
+  if (retry) row.append(el('button', { class: 'btn primary', type: 'button', text: 'Try again', onclick: () => follow(retry) }));
+  row.append(el('button', { class: 'btn plain quiet', type: 'button', text: 'Copy details', onclick: () => copyText(title + ': ' + text) }));
+  return add(el('div', { class: 'problem' }, el('div', { class: 'head', text: title }), el('p', { text }), row));
+}
+
 // A labelled margin note: kind is ok, warn or bad.
 function note(kind, stamp, text) { return add(el('div', { class: 'note ' + kind }, el('span', { class: 'stamp', text: stamp }), el('span', { text }))); }
 
@@ -438,9 +563,9 @@ function follow(text) {
 
 // The commands listed when the message starts with "/". Add new ones here.
 const COMMANDS = [
-  { name: '/connect', text: 'Sign in to Microsoft 365 or Jira', run: () => follow('/connect') },
-  { name: '/new', text: 'Start a new chat', run: () => newChat() },
-  { name: '/history', text: 'Tickets you have created', run: () => showHistory() },
+  { name: '/connect', text: 'Connect Jira or Microsoft 365', key: '↵', run: () => follow('/connect') },
+  { name: '/history', text: "Tickets you've made", key: MOD + 'H', run: () => showHistory() },
+  { name: '/new', text: 'Start a new conversation', key: MOD + 'N', run: () => newChat() },
 ];
 const cmdBox = document.getElementById('cmds');
 let cmds = [];          // the commands matching what is typed; empty while the list is closed
@@ -449,7 +574,7 @@ let cmdSel = 0;
 function paintCmds() {
   cmdBox.hidden = !cmds.length;
   cmdBox.replaceChildren(...cmds.map((c, i) => el('div', { class: 'opt' + (i === cmdSel ? ' sel' : ''), role: 'option', 'aria-selected': String(i === cmdSel), onclick: () => runCmd(c) },
-    el('span', { class: 'n', text: c.name }), el('span', { class: 't', text: c.text }))));
+    el('span', { class: 'n', text: c.name }), el('span', { class: 't', text: c.text }), el('span', { class: 'k', text: c.key }))));
   hint();
 }
 // Open or narrow the list as the user types. A space or a second slash means it is not a command.
@@ -480,9 +605,10 @@ function submitText(typed) {
   setImages([]);
   clearPrompt();
   echo(text, sent[0]);
+  lastSent = text;
   send(answering ? { type: 'answer', text } : { type: 'submit', text, ...(sent.length ? { images: sent } : {}) });
 }
-function newChat() { if (busy) return; setImages([]); reset(); send({ type: 'new' }); }
+function newChat() { if (busy) return; setImages([]); reset(); send({ type: 'new' }).then(() => home()); }
 
 function renderAssistant(m) {
   const box = el('div', { class: 'assist' }, el('div', { class: 'say', text: m.text }));
@@ -524,8 +650,8 @@ function renderAssistant(m) {
 
 function render(m) {
   if (m.type === 'assistant') renderAssistant(m);
-  else if (m.type === 'info') add(el('div', { class: 'meta', text: m.text }));
-  else if (m.type === 'error') note('bad', 'Error', m.message);
+  else if (m.type === 'info') { if (!/^Using /.test(m.text)) add(el('div', { class: 'meta', text: m.text })); }
+  else if (m.type === 'error') problem('Something went wrong', m.message);
   else if (m.type === 'draft') renderDraft(m);
   else if (m.type === 'question') renderQuestion(m.question);
   else if (m.type === 'card') renderCard(m);
@@ -541,15 +667,19 @@ function copyText(t) {
 // waits for the core to report the result; it may be hidden meanwhile and shows the result when reopened.
 function renderSignin(m) {
   clearQuestion();
-  const box = el('div', { class: 'slip' }, el('h4', { text: 'Sign in to ' + m.service }), el('div', { class: 'say', text: m.text }),
-    m.code ? el('div', { class: 'signin-code', text: m.code }) : null);
-  const row = el('div', { class: 'actions', style: 'margin-top:10px' });
+  const box = el('div', { class: 'signin slip' }, el('h4', { text: 'Sign in to ' + m.service }), el('div', { class: 'say', text: m.text }),
+    m.code ? el('div', { class: 'codebox' }, el('div', { class: 'signin-code', text: m.code }),
+      el('button', { class: 'icon', type: 'button', 'aria-label': 'Copy the code', onclick: () => copyText(m.code) })) : null);
+  const copy = box.querySelector('.codebox .icon');
+  if (copy) copy.innerHTML = svg('M9 9h11v11H9zM5 15V4h11', 16, 1.7);
+  const row = el('div', { class: 'actions' });
   if (m.url) row.append(el('button', { class: 'btn primary', type: 'button', text: m.code ? 'Copy code and open the page' : 'Open the sign-in page',
     onclick: () => { if (m.code) copyText(m.code); window.open(m.url, '_blank', 'noopener'); } }));
   // These run while the wait is still open, so they go straight to the core instead of through send().
   const direct = msg => { box.remove(); transport.send(msg).then(msgs => { if (Array.isArray(msgs)) msgs.forEach(render); }); };
   if (m.alt) row.append(el('button', { class: 'btn', type: 'button', text: m.alt.label, onclick: () => direct({ type: 'answer', choiceId: m.alt.id }) }));
   row.append(el('button', { class: 'btn quiet', type: 'button', text: 'Cancel', onclick: () => direct({ type: 'cancel' }) }));
+  row.append(el('span', { class: 'waiting', text: 'Waiting' }));
   box.append(row);
   add(box);
   setTimeout(() => send({ type: 'wait' }).then(() => box.remove()), 0);
@@ -557,6 +687,7 @@ function renderSignin(m) {
 
 // Lets the tray start a command (e.g. Connect… runs /connect) as if it had been typed.
 window.runCommand = text => follow(text);
+window.openHistory = () => showHistory();
 
 function renderDraft(m) {
   if (draftEl) draftEl.remove();
@@ -575,55 +706,160 @@ function answerWith(choice) {
 }
 function clearQuestion() { clearPrompt(); }
 
+// /connect: each tool with its state, and the one setting people change.
+function renderConnect(q) {
+  const SUB = { m365: 'Mail, calendar, To Do, Teams', jira: 'Projects and issues' };
+  const rows = [];
+  const list = el('div', { class: 'slip' });
+  for (const c of q.choices) {
+    if (c.id === 'other') continue;
+    const on = /^connected/i.test(c.detail || '');
+    const again = /again|expired/i.test(c.detail || '');
+    const connect = () => answerWith(c);
+    // Signing out is the same two answers a user would give, one after the other.
+    const signOut = async () => {
+      clearPrompt(); echo('Sign out of ' + c.label);
+      await send({ type: 'answer', choiceId: c.id });
+      if (pending && pending.id === 'manage') { clearPrompt(); await send({ type: 'answer', choiceId: 'signout' }); }
+    };
+    const run = on ? signOut : connect;
+    const button = el('button', { class: 'btn ' + (on ? 'quiet' : 'primary'), type: 'button', text: on ? 'Sign out' : 'Connect', onclick: run });
+    const row = el('div', { class: 'tool' }, el('span', { class: 'dot' + (on ? ' on' : again ? ' again' : '') }),
+      el('div', { class: 'who2' }, el('b', { text: c.label }), el('span', { text: on || again ? c.detail : SUB[c.id] || c.detail || '' })), button);
+    rows.push({ el: row, run: connect });
+    list.append(row);
+  }
+  const box = el('div', { class: 'connect' }, el('h3', { text: 'Connect your tools' }),
+    el('p', { text: "Sign-in happens on each service's own page. Kyro never sees your password." }), list);
+  if (bridge && bridge.setAutoCreate) {
+    const toggleRow = el('button', { class: 'switchrow', type: 'button', role: 'switch', 'aria-checked': String(autoCreate) }, el('span', { class: 'switch' }), 'Create complete tickets without asking');
+    toggleRow.addEventListener('click', async () => {
+      autoCreate = await bridge.setAutoCreate(!autoCreate);
+      toggleRow.setAttribute('aria-checked', String(autoCreate));
+      loadStatus();
+    });
+    box.append(toggleRow);
+  }
+  questionEl = box;
+  add(box);
+  setOpts(rows);
+}
+
 function renderQuestion(q) {
   clearQuestion();
+  if (q.id === 'connect') { pending = q; renderConnect(q); return; }
   pending = q;
   input.placeholder = q.choices.length ? 'Choose an option or type an answer' : 'Type your answer';
   const rows = q.choices.map((c, i) => {
-    const row = el('div', { class: 'opt', role: 'button', tabindex: '-1' }, el('span', { class: 'n', text: String(i + 1) }), el('span', { class: 't', text: c.label }), c.detail ? el('span', { class: 'd', text: c.detail }) : null);
+    // A short key such as a project's leads, with its name after it.
+    const code = /^[A-Z][A-Z0-9]{1,9}(-\d+)?$/.test(c.detail || '') ? c.detail : '';
+    const row = el('div', { class: 'opt', role: 'button', tabindex: '-1' }, el('span', { class: 'n', text: String(i + 1) }), code ? el('span', { class: 'code', text: code }) : null, el('span', { class: 't', text: c.label }), c.detail && !code ? el('span', { class: 'd', text: c.detail }) : null);
     const run = () => answerWith(c);
     row.addEventListener('click', run);
     return { el: row, run };
   });
   questionEl = el('div', { class: 'question' }, el('div', { class: 'q-text', text: q.text }), rows.length ? el('div', { class: 'opts' }, ...rows.map(r => r.el)) : null,
-    q.field.startsWith('__') ? null : el('div', { class: 'actions', style: 'margin-top:8px' }, el('button', { class: 'btn quiet', type: 'button', text: 'Skip the remaining questions', onclick: () => { add(el('div', { class: 'echo', text: 'Skip the remaining questions' })); clearQuestion(); send({ type: 'stop' }); } })));
+    el('div', { class: 'or' }, rows.length ? 'Or type another' : 'Type your answer', q.field.startsWith('__') ? null : el('button', { class: 'btn quiet', type: 'button', text: 'Skip the rest', onclick: () => { add(el('div', { class: 'echo', text: 'Skip the remaining questions' })); clearQuestion(); send({ type: 'stop' }); } })));
   add(questionEl);
   setOpts(rows);
 }
 
+// "2026-12-04" reads as "Friday, 4 December".
+function pretty(value) {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!d) return value;
+  const date = new Date(+d[1], +d[2] - 1, +d[3]);
+  return date.toLocaleDateString('en-GB', { weekday: 'long' }) + ', ' + date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) + (date.getFullYear() === new Date().getFullYear() ? '' : ' ' + date.getFullYear());
+}
+
+const LINE_ICONS = {
+  jira: 'M4 6.5h16v3a2.5 2.5 0 0 0 0 5v3H4v-3a2.5 2.5 0 0 0 0-5zM14.5 7v1.5M14.5 11v2M14.5 15.5V17',
+  comment: 'M5 5.5h14v10H11l-4 3.5v-3.5H5z',
+  task: 'M12 3.5a8.5 8.5 0 1 1 0 17a8.5 8.5 0 0 1 0-17zM8.5 12.3l2.4 2.4 4.6-4.9',
+  mail: 'M4 6.5h16v11H4zM4.5 7.5l7.5 5.5 7.5-5.5',
+};
+
 function renderCard(m) {
   clearQuestion();
   if (draftEl) { draftEl.remove(); draftEl = null; } // the slip shows the same values
-  // A real issue or a message that can't be unsent needs a second press.
-  const live = m.card.guard || m.card.warnings.some(w => /real issue/.test(w));
-  const btnText = m.card.button || (live ? 'Create real ticket' : 'Create ticket');
-  const props = el('dl', { class: 'props' });
-  for (const r of m.card.rows) props.append(el('div', { class: 'r' }, el('dt', { text: r.title }), el('dd', {}, r.value, r.assumed ? el('span', { class: 'tag', text: 'assumed' }) : null)));
-  const box = el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:12px' }, el('div', { class: 'slip' }, el('h4', { text: m.card.title || 'Create this ticket on ' + m.card.connectionName + '?' }), props));
-  for (const w of m.card.warnings) box.append(el('div', { class: 'note warn' }, el('span', { class: 'stamp', text: /real issue/.test(w) ? 'Live' : 'Check' }), el('span', { text: w })));
+  const card = m.card;
+  const find = field => card.rows.find(r => r.field === field);
+  const items = card.rows.filter(r => /^item\d+$/.test(r.field));
+  const summary = !find('action') && !items.length && find('summary');
+  // A live site: a real write, which needs a second press.
+  const site = card.warnings.map(w => (/\breal\b.*?https?:\/\/([^\s/]+?)\.?(\s|$|\/)/.exec(w) || [])[1]).find(Boolean);
+  const live = card.guard || Boolean(site);
+  const marker = card.final ? el('span', { class: 'marker final', text: "Can't be undone" })
+    : site ? el('span', { class: 'marker', title: site, text: 'Live site · ' + site.split('.')[0] }) : null;
+
+  const type = find('issuetype');
+  const project = find('project');
+  const kind = summary ? [type && type.value, project && (project.id || project.value)].filter(Boolean).join(' · ') : card.connectionName;
+  const body = find('description') || find('body') || find('message');
+  const skip = new Set(['action', ...(summary ? ['issuetype', 'project', 'summary'] : []), ...(body ? [body.field] : [])]);
+
+  const slip = el('div', { class: 'slip' }, el('div', { class: 'slip-head' }, el('span', { class: 'kind', text: kind }), marker), el('div', { class: 'perf' }));
+  if (summary) {
+    lastTitle = summary.value;
+    slip.append(el('div', { class: 'slip-title', text: summary.value }));
+    if (body) slip.append(el('div', { class: 'slip-text', text: body.value }));
+  } else {
+    lastTitle = '';
+    slip.append(el('div', { class: 'slip-heading', text: items.length ? items.length + ' changes, one confirm' : card.title }));
+  }
+  if (items.length) {
+    const lines = el('div', { class: 'lines' });
+    for (const r of items) {
+      const text = (/^\d+$/.test(r.title) ? '' : r.title + ': ') + r.value;
+      const icon = /comment/i.test(text) ? LINE_ICONS.comment : /to ?do|task/i.test(r.title) ? LINE_ICONS.task : /mail|message|meeting/i.test(r.title) ? LINE_ICONS.mail : LINE_ICONS.jira;
+      const line = el('div', { class: 'line-item' });
+      line.innerHTML = svg(icon, 16, 1.7);
+      line.append(el('span', { class: 't', text }), el('span', { class: 'app', text: /rovo|jira/i.test(r.app || '') ? 'Jira' : r.app || '' }));
+      lines.append(line);
+    }
+    slip.append(lines);
+  } else {
+    const shown = card.rows.filter(r => !skip.has(r.field));
+    const props = el('dl', { class: 'props' });
+    for (const r of shown) props.append(el('div', { class: 'r' }, el('dt', { text: r.title }), el('dd', {}, pretty(r.value), r.assumed ? el('span', { class: 'tag', text: 'assumed' }) : null)));
+    if (shown.length) slip.append(props);
+    if (!summary && body) slip.append(el('div', { class: 'slip-body', text: body.value }));
+  }
+
+  const box = el('div', { class: 'card' }, slip);
+  // The live-site line is the marker above; anything else is still said in full.
+  for (const w of card.warnings) if (!(site && /\breal\b/.test(w))) box.append(el('div', { class: 'note warn' }, el('span', { class: 'stamp', text: 'Check' }), el('span', { text: w })));
   for (const e of m.errors) box.append(el('div', { class: 'note bad' }, el('span', { class: 'stamp', text: 'Error' }), el('span', { text: e })));
   if (m.unresolved.length) box.append(el('div', { class: 'note bad' }, el('span', { class: 'stamp', text: 'Missing' }), el('span', { text: m.unresolved.join(', ') + '. No real value is available for it.' })));
+
   const row = el('div', { class: 'actions' });
   if (m.canConfirm) {
+    const btnText = (card.button || 'Create ticket').replace('Create real ticket', 'Create ticket');
     // On a live site the first press only arms the button, so one stray click or Enter cannot create a real issue.
-    const btn = el('button', { class: 'btn primary', type: 'button', text: btnText });
+    const words = el('span', { text: btnText });
+    const btn = el('button', { class: 'btn primary', type: 'button' }, words, el('span', { class: 'key', text: '↵' }));
     const go = () => { clearPrompt(); echo('Create it'); send({ type: 'confirm' }); };
     const press = () => {
       if (busy) return; // already sending: a double-click must not send twice
       if (!live || btn.dataset.armed) return go();
-      btn.dataset.armed = '1'; btn.textContent = 'Press again to confirm';
-      setTimeout(() => { delete btn.dataset.armed; btn.textContent = btnText; }, 4000);
+      btn.dataset.armed = '1'; words.textContent = card.final ? 'Press again to send' : 'Press again to confirm';
+      setTimeout(() => { delete btn.dataset.armed; words.textContent = btnText; }, 4000);
     };
     btn.addEventListener('click', press);
     cardAct = press;
-    row.append(btn);
+    row.append(btn, el('button', { class: 'btn plain', type: 'button', text: 'Edit', onclick: () => input.focus() }));
   }
   if (m.options.includes('answer-one')) row.append(el('button', { class: 'btn', type: 'button', text: 'Answer that one', onclick: () => { box.remove(); cardAct = null; send({ type: 'fallback', option: 'answer-one' }); } }));
   if (m.options.includes('save-draft')) row.append(el('button', { class: 'btn', type: 'button', text: 'Save as draft', onclick: () => { box.remove(); cardAct = null; send({ type: 'fallback', option: 'save-draft' }); } }));
-  if (m.canSuggest) row.append(el('button', { class: 'btn', type: 'button', text: 'Suggest assignee', onclick: () => { if (busy) return; box.remove(); cardAct = null; follow('Suggest assignee'); } }));
   row.append(el('button', { class: 'btn quiet', type: 'button', text: 'Cancel', onclick: () => { box.remove(); cardAct = null; hint(); send({ type: 'cancel' }); } }));
-  box.append(row);
-  if (m.canConfirm) box.append(el('div', { class: 'meta', text: 'Say "create it" to create it, or tell me what to change.' }));
+  slip.append(row);
+
+  // Next steps as chips under the slip.
+  const chips = el('div', { class: 'sug' });
+  if (m.canSuggest) chips.append(el('button', { class: 'btn', type: 'button', text: 'Suggest assignee', onclick: () => { if (busy) return; box.remove(); cardAct = null; follow('Suggest assignee'); } }));
+  if (summary && bridge && bridge.capture) chips.append(el('button', { class: 'btn', type: 'button', text: 'Attach a screenshot', onclick: () => document.getElementById('shotbtn').click() }));
+  if (chips.childElementCount) box.append(chips);
+
   cardEl = box;
   add(box);
   input.placeholder = CARD_PLACEHOLDER; hint();
@@ -631,29 +867,54 @@ function renderCard(m) {
 
 function renderResult(m) {
   clearQuestion(); cardAct = null; hint();
-  if (!m.ok) { note('bad', 'Not done', m.text); return; }
+  if (!m.ok) { problem('Not done', m.text); return; }
   const key = m.stamp ? m.text : (m.text.match(/[A-Z][A-Z0-9]+-\d+/) || [m.text])[0];
-  add(el('div', { class: 'done' }, el('span', { class: 'stamp', text: m.stamp || 'Created' }), el('span', { class: 'k', text: key }),
-    m.url ? el('a', { href: m.url, target: '_blank', rel: 'noopener', text: m.linkText || 'Open in Jira' }) : null));
-  // Follow-ups after a ticket (tell the reporter, post to the team): each starts its own request and card.
-  if (m.suggestions && m.suggestions.length) add(el('div', { class: 'sug' }, ...m.suggestions.map(t => el('button', { class: 'btn', type: 'button', text: t, onclick: () => follow(t) }))));
+  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const created = !m.stamp;
+  const tick = el('span', { class: 'tick' });
+  tick.innerHTML = svg('M5 12.5l4.5 4.5L19 7.5', 15, 2.6);
+  const name = created && lastTitle ? lastTitle : key;
+  add(el('div', { class: 'done slip' }, tick, el('div', { class: 'what' },
+    el('span', { class: 'stamp', text: [m.stamp || 'Created', created ? key : '', time].filter(Boolean).join(' · ') }),
+    m.url ? el('a', { class: 'k', href: m.url, target: '_blank', rel: 'noopener', text: name }) : el('span', { class: 'k', text: name }))));
+  lastTitle = '';
+  // Open it, then follow-ups (tell the reporter, post to the team): each starts its own request and card.
+  const chips = el('div', { class: 'sug' });
+  if (m.url) {
+    const open = el('a', { class: 'btn', href: m.url, target: '_blank', rel: 'noopener', text: m.linkText || 'Open in Jira' });
+    open.insertAdjacentHTML('beforeend', svg('M14 5h5v5M19 5l-8 8M17 14v5H5V7h5', 11, 2));
+    chips.append(open);
+  }
+  for (const t of m.suggestions || []) chips.append(el('button', { class: 'btn', type: 'button', text: t, onclick: () => follow(t) }));
+  if (chips.childElementCount) add(chips);
 }
 
-// Suggestions and recent tickets, shown on demand (Down arrow or the chevron) so the window starts as a small bar.
+// The icon and app name for an example request.
+function kindOf(text) {
+  if (/\b(e-?mail)\b/i.test(text) && !/\bticket\b/i.test(text)) return ['M4 6.5h16v11H4zM4.5 7.5l7.5 5.5 7.5-5.5', 'EMAIL'];
+  if (/\b(meeting|invite|calendar)\b/i.test(text)) return ['M5 6.5h14v13H5zM5 10.5h14M9 4v4M15 4v4', 'CALENDAR'];
+  return ['M4 6.5h16v3a2.5 2.5 0 0 0 0 5v3H4v-3a2.5 2.5 0 0 0 0-5zM14.5 7v1.5M14.5 11v2M14.5 15.5V17', 'JIRA'];
+}
+
+// Three example requests under the launcher.
 async function showSuggestions() {
   if (busy) return;
-  openPanel(); suggestOpen = true; toggle.setAttribute('aria-expanded', 'true');
-  const [r, audit] = await Promise.all([transport.connections().catch(() => ({ examples: [] })), transport.audit().catch(() => [])]);
-  const fill = text => () => { input.value = text; closeSuggestions(); input.focus(); hint(); };
-  const mk = (key, text, detail, run) => { const row = el('div', { class: 'opt', role: 'button', tabindex: '-1' }, el('span', { class: 'n', text: key }), el('span', { class: 't', text }), detail ? el('span', { class: 'd', text: detail }) : null); row.addEventListener('click', run); return { el: row, run }; };
-  const sug = (r.examples || []).slice(0, 3).map(t => mk('try', t, '', fill(t)));
-  const recent = (audit || []).filter(a => a.result && a.result.ok && a.step && a.step.params && a.step.params.summary).slice(0, 3).map(a => mk(a.result.id, (a.step && a.step.params && a.step.params.summary) || '', a.connection, fill(`what is the status of ${a.result.id}`)));
-  const wrap = el('div', {});
-  if (sug.length) wrap.append(el('div', { class: 'label', text: 'Suggested' }), el('div', { class: 'opts' }, ...sug.map(s => s.el)));
-  if (recent.length) wrap.append(el('div', { class: 'label', style: 'margin-top:12px', text: 'Recent tickets' }), el('div', { class: 'opts' }, ...recent.map(s => s.el)));
-  if (!sug.length && !recent.length) wrap.append(el('div', { class: 'meta', text: 'Nothing to suggest yet.' }));
+  openPanel(); suggestOpen = true;
+  const r = await transport.connections().catch(() => ({ examples: [] }));
+  if (!suggestOpen) return; // something else took over while the examples loaded
+  const fill = text => () => { closeSuggestions(); input.value = text; input.focus(); hint(); };
+  const rows = (r.examples || []).slice(0, 3).map(t => {
+    const [d, app] = kindOf(t);
+    const icon = el('span', { class: 'n icon-cell' });
+    icon.innerHTML = svg(d, 17);
+    const row = el('div', { class: 'opt home', role: 'button', tabindex: '-1' }, icon, el('span', { class: 't', text: t }), el('span', { class: 'd app', text: app }));
+    row.addEventListener('click', fill(t));
+    return { el: row, run: fill(t) };
+  });
+  const wrap = el('div', { class: 'opts' }, ...rows.map(x => x.el));
+  if (!rows.length) wrap.append(el('div', { class: 'meta', text: 'Describe a task or a problem, or type /connect.' }));
   add(wrap);
-  setOpts([...sug, ...recent]);
+  setOpts(rows);
   loadStatus();
 }
 function closeSuggestions() { closePanel(); }
@@ -674,16 +935,16 @@ async function showHistory() {
   if (busy) return;
   openPanel(); histOpen = true;
   const audit = await transport.audit().catch(() => []);
-  const wrap = el('div', {});
+  const wrap = el('div', {}, el('div', { class: 'hist-head' }, el('span', { class: 'label', text: 'History · ' + MOD + 'H' }), el('span', { class: 'count', text: audit.length + (audit.length === 1 ? ' entry' : ' entries') })));
   const rows = [];
   let group = '';
   for (const a of audit) {
     const w = when(a.at);
-    if (w.group !== group) { group = w.group; wrap.append(el('div', { class: 'label', style: 'margin-top:' + (rows.length ? '12px' : '0'), text: group })); }
+    if (w.group !== group) { group = w.group; wrap.append(el('div', { class: 'label', style: 'margin-top:12px', text: group })); }
     const ok = Boolean(a.result && a.result.ok);
     const summary = (a.step && a.step.params && a.step.params.summary) || a.request || '';
-    const row = el('div', { class: 'opt' + (ok ? '' : ' fail'), role: 'button', tabindex: '-1', title: ok ? 'Open in Jira' : ((a.result && a.result.error) || '') },
-      el('span', { class: 'n', text: ok ? a.result.id : 'failed' }), el('span', { class: 't', text: summary }), el('span', { class: 'd', text: a.connection + ' · ' + w.time }));
+    const row = el('div', { class: 'opt past' + (ok ? '' : ' fail'), role: 'button', tabindex: '-1', title: (ok ? 'Open in Jira' : ((a.result && a.result.error) || '')) + ' · ' + a.connection },
+      el('span', { class: 'n', text: ok ? a.result.id : 'failed' }), el('span', { class: 't', text: summary }), el('span', { class: 'd', text: w.time }));
     const run = () => { if (ok && a.result.url) window.open(a.result.url, '_blank'); };
     row.addEventListener('click', run);
     rows.push({ el: row, run }); wrap.append(row);
@@ -695,8 +956,27 @@ async function showHistory() {
 document.getElementById('hist').addEventListener('click', () => { histOpen ? closeSuggestions() : showHistory(); input.focus(); });
 
 
-input.addEventListener('input', () => { if (suggestOpen || histOpen) closeSuggestions(); updateCmds(); hint(); });
+input.addEventListener('input', () => {
+  if (histOpen || (suggestOpen && input.value.startsWith('/'))) closeSuggestions();
+  updateCmds();
+  if (!input.value) home();
+  hint();
+});
 toggle.addEventListener('click', () => { suggestOpen ? closeSuggestions() : showSuggestions(); input.focus(); });
+const shotBtn = document.getElementById('shotbtn');
+shotBtn.hidden = !(bridge && bridge.capture);
+shotBtn.addEventListener('click', async () => {
+  if (busy) return;
+  setBusy(true);
+  const shot = await bridge.capture().catch(() => null);
+  setBusy(false);
+  if (typeof shot === 'string') {
+    setImages([shot]);
+    add(el('div', { class: 'meta', text: 'Screenshot added. Check it: it goes to Gemini only when you press Enter. Remove it with the x.' }));
+  }
+  else note('warn', 'Capture', (shot && shot.error) || 'Could not take a screenshot. You can paste one with ' + MOD + 'V.');
+  input.focus();
+});
 sendBtn.addEventListener('click', () => { if (busy) return; const t = input.value.trim(); input.value = ''; submitText(t); input.focus(); });
 document.getElementById('newchat').addEventListener('click', () => { newChat(); input.focus(); });
 document.getElementById('closebtn').addEventListener('click', () => { if (bridge) bridge.hide(); });
@@ -731,6 +1011,7 @@ input.addEventListener('keydown', e => {
     if (/^\/?new( chat)?$/i.test(typed)) { input.value = ''; newChat(); return; }
     // A screenshot alone is a valid message; an empty Enter acts on the highlighted row or the card.
     if (!typed && !images.length) { if (cardAct) cardAct(); else if (opts[sel]) opts[sel].run(); return; }
+    if (suggestOpen) closeSuggestions();
     input.value = ''; hint();
     submitText(typed);
   } else if (e.key === 'ArrowDown') {
@@ -742,7 +1023,7 @@ input.addEventListener('keydown', e => {
 });
 
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if (suggestOpen || histOpen) closeSuggestions(); else if (bridge) bridge.hide(); }
+  if (e.key === 'Escape') { if (histOpen) { closeSuggestions(); home(); } else if (bridge) bridge.hide(); }
   const mod = MAC ? e.metaKey : e.ctrlKey;
   if (mod && e.key.toLowerCase() === 'h') { e.preventDefault(); histOpen ? closeSuggestions() : showHistory(); }
   if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); newChat(); }
@@ -756,9 +1037,17 @@ document.addEventListener('keydown', e => {
 async function loadStatus() {
   try {
     const status = await transport.connections();
+    const ok = status.connections.filter(c => c.status.ok);
+    const bad = status.connections.filter(c => !c.status.ok);
+    const names = list => list.map(c => /rovo|jira/i.test(c.name) ? 'Jira' : c.name).join(' and ');
+    const line = !status.connections.length ? 'Not connected. Type /connect'
+      : bad.length ? names(bad) + ' needs sign-in'
+      : names(ok) + ' connected';
+    autoCreate = Boolean(status.autoCreate);
+    document.getElementById('autohint').classList.toggle('on', autoCreate);
     document.getElementById('pills').replaceChildren(
-      ...status.connections.map(c => el('span', { title: c.status.ok ? '' : c.status.error }, el('i', { class: 'd' + (c.status.ok ? ' ok' : '') }), c.name)),
-      ...(status.autoCreate ? [el('span', { class: 'warnnote', text: 'auto-create on' })] : []),
+      el('span', { title: status.connections.map(c => c.name + (c.status.ok ? '' : ': ' + c.status.error)).join('\n') }, el('i', { class: 'd' + (ok.length && !bad.length ? ' ok' : '') }), line),
+      ...(autoCreate ? [el('span', { class: 'auto', text: 'auto-create on' })] : []),
       ...(status.llm ? [] : [el('span', { text: 'built-in rules (no AI model)' })]),
     );
   } catch { /* the footer is optional */ }
@@ -767,22 +1056,23 @@ async function loadStatus() {
 // Opening: a short fade and settle, nothing flashy.
 function enter() {
   if (!shell.animate) return;
-  shell.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 160, easing: 'cubic-bezier(0, 0, 0, 1)' });
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  shell.animate(still ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'translateY(-6px) scale(.98)', filter: 'blur(10px)' }, { opacity: 1, transform: 'none', filter: 'none' }], { duration: 240, easing: 'cubic-bezier(.2, .8, .2, 1)' });
 }
 
 // The desktop window follows the content: tell the main process how tall the palette is.
 if (bridge) new ResizeObserver(() => bridge.resize(Math.ceil(shell.getBoundingClientRect().height) + 2 * PAD)).observe(shell);
-if (bridge) bridge.onFocus(() => { enter(); input.focus(); input.select(); loadStatus(); });
+if (bridge) bridge.onFocus(() => { enter(); input.focus(); input.select(); loadStatus(); home(); });
 // Room left on screen below the window: the results list scrolls inside it instead of running off the screen.
 if (bridge && bridge.onAvail) bridge.onAvail(h => {
-  document.documentElement.style.setProperty('--out-max', Math.max(160, h - (GLASS ? 60 : 62) - 36 - 2 * PAD) + 'px');
+  document.documentElement.style.setProperty('--out-max', Math.max(160, h - (GLASS ? 54 : 56) - 36 - 2 * PAD) + 'px');
   document.documentElement.style.setProperty('--chat-max', Math.max(300, h - 2 * PAD) + 'px');
 });
 if (MAC) {
   document.getElementById('newchat').title = 'New chat (⌘N)';
   for (const a of ['title', 'aria-label']) document.getElementById('hist').setAttribute(a, 'History (⌘H)');
 }
-loadStatus(); hint(); input.focus();
+loadStatus(); hint(); input.focus(); home();
 </script>
 </body>
 </html>

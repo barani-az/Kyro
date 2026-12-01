@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, shell, systemPreferences, Tray } from 'electron';
+import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, screen, shell, systemPreferences, Tray } from 'electron';
 import { log } from '../core/log.js';
 import type { UiToCore } from '../core/session.js';
 import { createApp, type App } from '../server/app.js';
@@ -17,13 +17,15 @@ const MAC = process.platform === 'darwin';
 const SMOKE = process.env.SMOKE === '1';
 const DEMO = process.env.DEMO === '1';
 // "Glass" = the system blurs what is behind the window: acrylic on Windows 11 (build 22621+), vibrancy on a
-// Mac. Otherwise it falls back to a transparent window with a CSS shadow, which needs 16px of padding.
+// Mac. Otherwise it is a transparent window with a CSS shadow, which needs 16px of padding.
+// Windows rounds an acrylic window only slightly, so the design's round corners need the transparent window:
+// that is the default there, and GLASS=1 brings the blur back.
 // The demo recorder and the smoke test capture the page, which can't see the Mac's blur, so they use the fallback there.
 const ACRYLIC = process.platform === 'win32' && Number(process.getSystemVersion().split('.')[2]) >= 22621;
-const GLASS = (ACRYLIC || (MAC && !DEMO && !SMOKE)) && process.env.NO_GLASS !== '1';
+const GLASS = ((ACRYLIC && process.env.GLASS === '1') || (MAC && !DEMO && !SMOKE)) && process.env.NO_GLASS !== '1';
 const PAD = GLASS ? 0 : 16;
-const WIDTH = 668 + 2 * PAD;
-const MIN_HEIGHT = (GLASS ? 60 : 62) + 2 * PAD; // just the input bar (plus its hairline when there is no glass)
+const WIDTH = 560 + 2 * PAD;
+const MIN_HEIGHT = (GLASS ? 54 : 56) + 2 * PAD; // just the input bar (plus its hairline when there is no glass)
 const MAX_HEIGHT = 700;
 const HOTKEYS = defaultHotkeys(process.platform, process.env.HOTKEY);
 const DEMO_HEIGHT = 600; // fixed while recording, so every captured frame is the same size
@@ -142,40 +144,69 @@ function toggleWindow() {
   else showWindow();
 }
 
+function setAutoCreate(on: boolean) {
+  settings.autoCreate = on;
+  log('tray', `Create tickets without asking: ${on ? 'on' : 'off'}`);
+  saveSettings();
+  return settings.autoCreate;
+}
+
+// The tray menu and the notification are small pages of our own, so they match the window.
+let popup: BrowserWindow | undefined;
+let popupTimer: NodeJS.Timeout | undefined;
+function showPopup(kind: 'menu' | 'toast', data: Record<string, string>) {
+  closePopup();
+  const size = kind === 'menu' ? { width: 266, height: 222 } : { width: 352, height: 92 };
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const at = kind === 'menu' ? screen.getCursorScreenPoint() : { x: display.x + display.width, y: display.y + display.height };
+  const x = Math.round(Math.max(display.x, Math.min(at.x - size.width, display.x + display.width - size.width)));
+  // Above the pointer where the tray is at the bottom, below it where it is at the top (a Mac).
+  const y = Math.round(at.y - size.height >= display.y ? Math.min(at.y - size.height, display.y + display.height - size.height) : at.y);
+  popup = new BrowserWindow({
+    ...size,
+    x,
+    y,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    focusable: kind === 'menu',
+    webPreferences: { preload: path.join(__dirname, 'popup.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  const mine = popup;
+  mine.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mine.webContents.on('will-navigate', (e) => e.preventDefault());
+  mine.once('ready-to-show', () => (kind === 'menu' ? mine.show() : mine.showInactive()));
+  mine.on('blur', () => popup === mine && closePopup());
+  void mine.loadFile(path.join(__dirname, 'renderer', 'popup.html'), { query: { kind, ...data } });
+  if (kind === 'toast') popupTimer = setTimeout(closePopup, 6000);
+}
+function closePopup() {
+  clearTimeout(popupTimer);
+  const old = popup;
+  popup = undefined;
+  if (old && !old.isDestroyed()) old.destroy();
+}
+function onPopup(action: string) {
+  closePopup();
+  const run = (js: string) => void win?.webContents.executeJavaScript(js);
+  if (action === 'open') showWindow();
+  else if (action === 'history') (showWindow(), run('window.openHistory && window.openHistory()'));
+  else if (action === 'connect') (log('tray', 'Connect…'), showWindow(), run('window.runCommand && window.runCommand("/connect")'));
+  else if (action === 'auto') setAutoCreate(!settings.autoCreate);
+  else if (action === 'quit') (log('tray', 'Quit'), app.quit());
+}
+
 function buildTray() {
   // The Kyro key. On a Mac, "Template" in the file name makes macOS recolour it for light and dark menu bars,
   // and the @2x file is used on Retina screens. On Windows, the .ico holds sizes for each display scaling.
   tray = new Tray(nativeImage.createFromPath(path.join(ICONS, MAC ? 'trayTemplate.png' : 'tray.ico')));
-  const refresh = () => {
-    tray!.setToolTip(`Kyro (${hotkeyLabel})`);
-    tray!.setContextMenu(
-      Menu.buildFromTemplate([
-        { label: `Open Kyro  (${hotkeyLabel})`, click: showWindow },
-        {
-          label: 'Create tickets without asking',
-          type: 'checkbox',
-          checked: settings.autoCreate,
-          click: (item) => {
-            settings.autoCreate = item.checked;
-            log('tray', `Create tickets without asking: ${item.checked ? 'on' : 'off'}`);
-            saveSettings();
-          },
-        },
-        {
-          label: 'Connect…',
-          click: () => {
-            log('tray', 'Connect…');
-            showWindow();
-            void win?.webContents.executeJavaScript('window.runCommand && window.runCommand("/connect")');
-          },
-        },
-        { type: 'separator' },
-        { label: 'Quit', click: () => (log('tray', 'Quit'), app.quit()) },
-      ]),
-    );
-  };
+  tray.setToolTip(`Kyro (${hotkeyLabel})`);
+  const menu = () => showPopup('menu', { hotkey: hotkeyLabel, auto: settings.autoCreate ? '1' : '0', mod: MAC ? '⌘' : 'Ctrl+' });
   tray.on('click', toggleWindow);
-  refresh();
+  tray.on('right-click', menu);
 }
 
 /**
@@ -223,9 +254,11 @@ function wireIpc() {
     if (!msg || typeof msg !== 'object' || !allowed.has(msg.type)) return [{ type: 'error', message: 'Unknown message.' }];
     const out = await core!.session.handle(msg);
     // A sign-in usually finishes while the window is hidden behind the browser: say so.
-    const done = out.find((m) => m.type === 'result' && m.stamp === 'Connected');
-    if (done && done.type === 'result' && !win?.isVisible() && Notification.isSupported()) {
-      new Notification({ title: 'Connected', body: done.text, icon: APP_ICON }).show();
+    // The same goes for a ticket that was created after the window was hidden.
+    const done = out.find((m) => m.type === 'result' && m.ok);
+    if (done && done.type === 'result' && !win?.isVisible() && !SMOKE) {
+      const title = done.stamp === 'Connected' ? 'Connected' : done.stamp ?? done.text.replace(/^Created (.*)$/, '$1 created');
+      showPopup('toast', { title, body: done.stamp ? done.text : 'Open Kyro to see it.' });
     }
     return out;
   });
@@ -237,6 +270,10 @@ function wireIpc() {
     if (!win || DEMO || typeof height !== 'number' || !Number.isFinite(height)) return;
     const max = Math.min(MAX_HEIGHT, availableHeight);
     win.setContentSize(WIDTH, Math.round(Math.max(MIN_HEIGHT, Math.min(height, max))));
+  });
+  ipcMain.handle('assistant:autocreate', (_e, on: unknown) => setAutoCreate(on === true));
+  ipcMain.on('popup:action', (e, action: unknown) => {
+    if (popup && e.sender === popup.webContents) onPopup(String(action));
   });
 }
 
