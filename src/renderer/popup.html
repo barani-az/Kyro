@@ -55,7 +55,7 @@
     item('connect', 'Connect…');
     item('auto', 'Create without asking', '', q.get('auto') === '1');
     panel.append(el('hr'));
-    item('quit', 'Quit Kyro');
+    item('quit', 'Quit Kyro', mod === '⌘' ? '⌘Q' : '');
     document.body.append(panel);
     document.addEventListener('keydown', e => { if (e.key === 'Escape') act('close'); });
   } else {

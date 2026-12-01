@@ -153,15 +153,23 @@ function setAutoCreate(on: boolean) {
 
 // The tray menu and the notification are small pages of our own, so they match the window.
 let popup: BrowserWindow | undefined;
+let popupKind: 'menu' | 'toast' | undefined;
 let popupTimer: NodeJS.Timeout | undefined;
+let menuClosedAt = 0;
 function showPopup(kind: 'menu' | 'toast', data: Record<string, string>) {
   closePopup();
   const size = kind === 'menu' ? { width: 266, height: 222 } : { width: 352, height: 92 };
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-  const at = kind === 'menu' ? screen.getCursorScreenPoint() : { x: display.x + display.width, y: display.y + display.height };
-  const x = Math.round(Math.max(display.x, Math.min(at.x - size.width, display.x + display.width - size.width)));
-  // Above the pointer where the tray is at the bottom, below it where it is at the top (a Mac).
-  const y = Math.round(at.y - size.height >= display.y ? Math.min(at.y - size.height, display.y + display.height - size.height) : at.y);
+  // On a Mac the menu drops from the menu-bar icon, like any menu-bar app's; elsewhere it opens at the pointer.
+  const icon = kind === 'menu' && MAC && tray ? tray.getBounds() : undefined;
+  const point = icon ? { x: icon.x, y: icon.y + icon.height } : screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(point).workArea;
+  const at = kind === 'menu' ? point : { x: display.x + display.width, y: display.y + display.height };
+  const clampX = (v: number) => Math.round(Math.max(display.x, Math.min(v, display.x + display.width - size.width)));
+  // The page has 8px of padding, so -8 lines the menu's edge up with the icon's.
+  const x = clampX(icon ? icon.x - 8 : at.x - size.width);
+  // Above the pointer where the tray is at the bottom, below it where it is at the top.
+  const y = Math.round(icon ? point.y : at.y - size.height >= display.y ? Math.min(at.y - size.height, display.y + display.height - size.height) : at.y);
+  popupKind = kind;
   popup = new BrowserWindow({
     ...size,
     x,
@@ -187,7 +195,16 @@ function closePopup() {
   clearTimeout(popupTimer);
   const old = popup;
   popup = undefined;
-  if (old && !old.isDestroyed()) old.destroy();
+  if (old && !old.isDestroyed()) {
+    if (popupKind === 'menu') menuClosedAt = Date.now();
+    old.destroy();
+  }
+}
+/** The tray menu: a click on the icon opens it, and a second click closes it again. */
+function toggleMenu() {
+  if (popup && popupKind === 'menu') return closePopup();
+  if (Date.now() - menuClosedAt < 300) return; // this same click already closed it, by taking the focus away
+  showPopup('menu', { hotkey: hotkeyLabel, auto: settings.autoCreate ? '1' : '0', mod: MAC ? '⌘' : 'Ctrl+' });
 }
 function onPopup(action: string) {
   closePopup();
@@ -204,9 +221,10 @@ function buildTray() {
   // and the @2x file is used on Retina screens. On Windows, the .ico holds sizes for each display scaling.
   tray = new Tray(nativeImage.createFromPath(path.join(ICONS, MAC ? 'trayTemplate.png' : 'tray.ico')));
   tray.setToolTip(`Kyro (${hotkeyLabel})`);
-  const menu = () => showPopup('menu', { hotkey: hotkeyLabel, auto: settings.autoCreate ? '1' : '0', mod: MAC ? '⌘' : 'Ctrl+' });
-  tray.on('click', toggleWindow);
-  tray.on('right-click', menu);
+  // Mac: clicking the menu-bar icon only opens the menu; "Open Kyro" in it opens the window.
+  // Windows: a left click opens the window and a right click opens the menu, as tray apps do there.
+  tray.on('click', MAC ? toggleMenu : toggleWindow);
+  tray.on('right-click', toggleMenu);
 }
 
 /**
