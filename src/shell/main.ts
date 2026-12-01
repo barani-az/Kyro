@@ -333,10 +333,10 @@ async function smokeTest() {
   out.idle = await sizes();
   await shot('1-idle');
 
-  await run('showSuggestions()');
+  await run('showTip()');
   await wait(900);
-  out.suggestions = await sizes();
-  await shot('2-suggestions');
+  out.tip = await sizes();
+  await shot('2-tip');
 
   await run('reset()');
   await submit('create a bug in WEB for login crash');
