@@ -35,9 +35,9 @@ fs.mkdirSync(dataDir, { recursive: true });
 const ICONS = path.join(app.getAppPath(), 'assets', 'icons'); // made from kyro.svg and kyro-mark.svg
 const APP_ICON = path.join(ICONS, 'kyro.png');
 
-// ---- settings: only what the tray menu can change ----
+// ---- settings: what the tray menu, the connections screen and the theme button change ----
 const settingsFile = path.join(dataDir, 'settings.json');
-const settings: { autoCreate: boolean } = { autoCreate: true, ...readJson(settingsFile) };
+const settings: { autoCreate: boolean; theme?: 'light' | 'dark' } = { autoCreate: true, ...readJson(settingsFile) };
 function readJson(file: string): Record<string, unknown> {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -272,6 +272,13 @@ function wireIpc() {
     win.setContentSize(WIDTH, Math.round(Math.max(MIN_HEIGHT, Math.min(height, max))));
   });
   ipcMain.handle('assistant:autocreate', (_e, on: unknown) => setAutoCreate(on === true));
+  // The theme button: every window (and the Mac's blur) follows nativeTheme, and the choice is kept for next time.
+  ipcMain.handle('assistant:theme', (_e, theme: unknown) => {
+    if (theme !== 'light' && theme !== 'dark') return;
+    nativeTheme.themeSource = settings.theme = theme;
+    log('theme', theme);
+    saveSettings();
+  });
   ipcMain.on('popup:action', (e, action: unknown) => {
     if (popup && e.sender === popup.webContents) onPopup(String(action));
   });
@@ -407,6 +414,7 @@ if (!app.requestSingleInstanceLock()) {
       Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: app.name, submenu: [{ role: 'quit' }] }, { role: 'editMenu' }]));
     }
     if (SMOKE) settings.autoCreate = false;
+    if (settings.theme === 'light' || settings.theme === 'dark') nativeTheme.themeSource = settings.theme; // the theme button's last choice
     if (process.env.SMOKE_THEME === 'light' || process.env.SMOKE_THEME === 'dark') nativeTheme.themeSource = process.env.SMOKE_THEME;
     try {
       core = await createApp(loadEnv(), { dataDir, root: app.getAppPath(), autoCreate: () => settings.autoCreate });

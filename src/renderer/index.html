@@ -8,6 +8,9 @@
 <script>
   // "Glass" mode = the system blurs what is behind the window (Windows acrylic, macOS vibrancy), so surfaces are translucent and the window fills itself.
   if (new URLSearchParams(location.search).get('glass') === '1') document.documentElement.classList.add('glass');
+  // Light or dark, set before the first paint. The page switches on this attribute itself, so the theme button
+  // can change it at once; it starts from the system setting, which the main process sets to the saved choice.
+  document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 </script>
 <style>
   /*
@@ -22,7 +25,7 @@
   @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: block; src: url('fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2'); }
   @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500; font-display: block; src: url('fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2'); }
   :root {
-    color-scheme: light dark;
+    color-scheme: light;
     --sans: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     --serif: "Instrument Serif", "Sitka Display", Georgia, serif;
     --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
@@ -38,9 +41,11 @@
     --bad: #a3321a; --bad-dot: #c8401e; --ok: #5f8f6a; --ok-text: #3f6b4a;
     --panel: rgba(250, 247, 241, .97); --edge: rgba(27, 26, 23, .1); --shadow: 0 12px 28px rgba(60, 48, 20, .25), 0 1px 2px rgba(60, 48, 20, .2);
     --out-ease: cubic-bezier(.2, .8, .2, 1);
+    --backdrop: #e9e5de; /* roughly what the Mac's light blur looks like: hides it while the theme crossfades */
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
+  :root[data-theme='dark'] {
+      color-scheme: dark;
+      --backdrop: #26231f;
       --ink: #f3eee6; --body: #e7e1d7; --sub: #c9c1b4; --label: #a59d90;
       --hair: rgba(255, 255, 255, .08); --dotted: rgba(255, 255, 255, .18); --dash: rgba(255, 255, 255, .18);
       --sel: rgba(255, 255, 255, .07); --user: rgba(243, 238, 230, .92); --user-ink: #1b1a17;
@@ -52,10 +57,9 @@
       --live: #f0c36a; --live-dot: #e0a940; --caution: rgba(224, 169, 64, .16);
       --bad: #ff9b85; --bad-dot: #ef7a4e; --ok: #7fc196; --ok-text: #9fd6b2;
       --panel: rgba(32, 30, 26, .97); --edge: rgba(255, 255, 255, .1); --shadow: 0 12px 28px rgba(0, 0, 0, .55), 0 1px 2px rgba(0, 0, 0, .5);
-    }
   }
   html.glass { --panel: rgba(252, 250, 246, .56); }
-  @media (prefers-color-scheme: dark) { html.glass { --panel: rgba(36, 33, 29, .58); } }
+  html.glass[data-theme='dark'] { --panel: rgba(36, 33, 29, .58); }
 
   * { box-sizing: border-box; }
   html, body { margin: 0; background: transparent; }
@@ -239,6 +243,14 @@
   @keyframes slip { from { opacity: 0; transform: translateY(14px); } }
   @keyframes draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
   @keyframes shake { 25% { transform: translateX(-3px); } 50% { transform: translateX(3px); } 75% { transform: translateX(-2px); } }
+  /* Switching light and dark: one even crossfade, and the new icon turns into place.
+     With glass, the Mac's blur changes in a single frame, so for the length of the fade a solid layer close to it
+     covers the blur and moves from the old colour to the new (--vt-from and --vt-to are set by the button). */
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .42s; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
+  html.glass::view-transition { animation: vt-backdrop .42s cubic-bezier(.4, 0, .2, 1) both; }
+  @keyframes vt-backdrop { from { background: var(--vt-from); } to { background: var(--vt-to); } }
+  #themebtn svg { animation: turn .34s cubic-bezier(.2, .8, .2, 1); }
+  @keyframes turn { from { opacity: 0; transform: rotate(-90deg) scale(.6); } }
   /* The launcher: just the request, a screenshot, one tip and one status line. */
   #shell:not(.chat) #kb, #shell:not(.chat) #hist, #shell.chat #hist { display: none; }
   #shell:not(.chat) #out { border-top: 0; margin: 0 10px; padding: 14px 2px 8px; border-top: 1px solid var(--hair); gap: 2px; }
@@ -316,6 +328,7 @@
     @keyframes rise { from { opacity: 0; } }
     @keyframes slip { from { opacity: 0; } }
     @keyframes shake { from { opacity: 0; } }
+    @keyframes turn { from { opacity: 0; } }
     .btn:active, #send:active { transform: none; }
     #prog::before { animation: none; }
     .done .tick path { animation: none; }
@@ -340,6 +353,7 @@
 <div id="shell">
   <div id="head">
     <span class="who"><svg class="logo" aria-hidden="true"><use href="#kyro"/></svg>Kyro</span>
+    <button type="button" class="icon" id="themebtn" aria-label="Switch to dark mode" title="Switch to dark mode" hidden></button>
     <button type="button" class="icon" id="newchat" aria-label="New chat" title="New chat (Ctrl+N)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     <button type="button" class="icon" id="closebtn" aria-label="Hide" title="Hide (Esc)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
@@ -965,6 +979,32 @@ shotBtn.addEventListener('click', async () => {
   else note('warn', 'Capture', (shot && shot.error) || 'Could not take a screenshot. You can paste one with ' + MOD + 'V.');
   input.focus();
 });
+// Light or dark. The page switches itself at once (so the crossfade never waits); the main process applies the
+// choice to the other windows and the Mac's blur, and remembers it. The sun shows in dark mode, the moon in light.
+const themeBtn = document.getElementById('themebtn');
+const root = document.documentElement;
+const SUN = 'M12 7.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 0 1 0-9zM12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4';
+const MOON = 'M20 14.2A8 8 0 1 1 9.8 4a6.5 6.5 0 0 0 10.2 10.2z';
+function applyTheme(theme) {
+  root.dataset.theme = theme;
+  if (themeBtn.dataset.icon === theme) return; // the same icon again would restart its turn
+  themeBtn.dataset.icon = theme;
+  const label = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+  themeBtn.innerHTML = svg(theme === 'dark' ? SUN : MOON, 17);
+  themeBtn.setAttribute('aria-label', label); themeBtn.title = label;
+}
+themeBtn.hidden = !(bridge && bridge.setTheme);
+themeBtn.addEventListener('click', () => {
+  const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  const backdrop = () => getComputedStyle(root).getPropertyValue('--backdrop');
+  root.style.setProperty('--vt-from', backdrop());
+  const apply = () => { applyTheme(next); root.style.setProperty('--vt-to', backdrop()); bridge.setTheme(next); };
+  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(apply); else apply();
+  input.focus();
+});
+// The system's setting (until a choice is saved), and the main process confirming the choice.
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => applyTheme(e.matches ? 'dark' : 'light'));
+applyTheme(root.dataset.theme);
 sendBtn.addEventListener('click', () => { if (busy) return; const t = input.value.trim(); input.value = ''; submitText(t); input.focus(); });
 document.getElementById('newchat').addEventListener('click', () => { newChat(); input.focus(); });
 document.getElementById('closebtn').addEventListener('click', () => { if (bridge) bridge.hide(); });
