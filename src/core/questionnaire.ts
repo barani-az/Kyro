@@ -162,7 +162,9 @@ export class Questionnaire {
       return;
     }
     const title = String(prop.title ?? key).toLowerCase();
-    const m = matchAnswer(hint.value, await this.candidates(prop, hint.value));
+    const found = await this.candidates(prop, hint.value);
+    // "Assign it to me" finds the signed-in user, whose id and name needn't contain "me".
+    const m = found.length === 1 && found[0].detail === 'you' ? { kind: 'one' as const, matches: found } : matchAnswer(hint.value, found);
     if (m.kind === 'one') {
       const c = m.matches[0];
       if (hint.confidence < 0.7 && this.profile === 'guided') {
@@ -175,6 +177,17 @@ export class Questionnaire {
       return this.ask(key, prop, 4, `"${hint.value}" matches several ${title}s. Which one?`, m.matches);
     }
     return this.ask(key, prop, 5, `'${hint.value}' isn't a valid ${title} here. Pick one.`);
+  }
+
+  /** Replace a value, or clear it. A string is looked up like any other value on the next next(). */
+  change(key: string, value?: string | Candidate) {
+    delete this.fields[key];
+    delete this.hints[key];
+    this.gaveUp.delete(key);
+    this.attempts[key] = 0;
+    this.pending = this.queued = undefined;
+    if (typeof value === 'string') this.hints[key] = { value, confidence: 0.95 };
+    else if (value) this.fields[key] = { id: value.id, label: value.label };
   }
 
   /** Answer the question last returned by next(). Follow-ups are queued for the next next(). */

@@ -169,6 +169,15 @@ The app reaches Outlook, the calendar, To Do and Teams through [ms-365-mcp-serve
 
 **Needs sign-off:** using a third-party server for Microsoft 365, and the security review.
 
+## 8. Assignee suggestions use fixed rules, on this machine
+
+**Proposed, needs sign-off.** Kyro ranks people for a ticket with fixed rules (`src/core/assignment.ts`). No model takes part: team and client records are never sent to the LLM, and "who should take this?" is matched by rule.
+
+- The records are `data/assignment.json` (not committed) or, without it, the made-up `config/assignment.sample.json`.
+- They hold staff availability, level and ticket counts. Managers and HR should agree before real data is used.
+- The audit log records who was suggested and who was chosen.
+- Nothing is assigned or created without the user confirming.
+
 ## Long-lead items
 
 These items take weeks and need someone with a budget or admin rights.

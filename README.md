@@ -198,6 +198,12 @@ Things to try:
 
 ---
 
+### Suggest an assignee
+
+On a ticket draft, press **Suggest assignee** or ask "who should take this?". Kyro ranks the team by fixed rules and replies in the chat with who fits, why, and who it recommends. Say "go ahead" to take the recommendation, name someone else, say "assign to me", or "leave unassigned". You still confirm the ticket card.
+
+It starts with made-up records from `config/assignment.sample.json`, and says so on screen. To use your own, copy that file to `data/assignment.json`, edit it, remove `"sample": true` and restart. Ticket counts come from the file, not from Jira.
+
 ## Development
 
 ```bash

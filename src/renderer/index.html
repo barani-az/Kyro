@@ -87,7 +87,7 @@
   .draft { font: 400 11.5px/18px var(--mono); color: var(--ink-2); }
   .draft b { font-weight: 400; color: var(--ink-3); }
   .draft span + span::before { content: '/'; margin: 0 9px; color: var(--ink-3); }
-  .q-text { font: 600 16px/22px var(--sans); margin: 0 0 4px 8px; }
+  .q-text { font: 600 16px/22px var(--sans); margin: 0 0 4px 8px; white-space: pre-line; }
 
   /* The assistant's own words: help, analysis, and why it chose what it chose. */
   .assist { display: flex; flex-direction: column; gap: 10px; }
@@ -620,6 +620,7 @@ function renderCard(m) {
   }
   if (m.options.includes('answer-one')) row.append(el('button', { class: 'btn', type: 'button', text: 'Answer that one', onclick: () => { box.remove(); cardAct = null; send({ type: 'fallback', option: 'answer-one' }); } }));
   if (m.options.includes('save-draft')) row.append(el('button', { class: 'btn', type: 'button', text: 'Save as draft', onclick: () => { box.remove(); cardAct = null; send({ type: 'fallback', option: 'save-draft' }); } }));
+  if (m.canSuggest) row.append(el('button', { class: 'btn', type: 'button', text: 'Suggest assignee', onclick: () => { if (busy) return; box.remove(); cardAct = null; follow('Suggest assignee'); } }));
   row.append(el('button', { class: 'btn quiet', type: 'button', text: 'Cancel', onclick: () => { box.remove(); cardAct = null; hint(); send({ type: 'cancel' }); } }));
   box.append(row);
   if (m.canConfirm) box.append(el('div', { class: 'meta', text: 'Say "create it" to create it, or tell me what to change.' }));

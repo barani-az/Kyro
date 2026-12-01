@@ -61,6 +61,8 @@ export interface AuditEntry {
   request: string;
   step: PlanStep;
   result: ExecResult;
+  /** When an assignee was suggested: who was ranked, and who the user went with. */
+  suggestion?: { suggested: string[]; chosen: string };
 }
 
 /** Local log of every write: connection, request, approved plan and result. Never holds credentials. */
@@ -89,6 +91,7 @@ export async function executePlan(
   plan: Plan,
   request: string,
   audit: AuditLog,
+  suggestion?: AuditEntry['suggestion'],
 ): Promise<ExecResult> {
   let result: ExecResult;
   if (conn.readOnly) {
@@ -102,7 +105,7 @@ export async function executePlan(
       result = { ok: false, error: (e as Error).message, retryable: true };
     }
   }
-  audit.write({ at: new Date().toISOString(), connection: conn.name, request, step: plan.step, result });
+  audit.write({ at: new Date().toISOString(), connection: conn.name, request, step: plan.step, result, ...(suggestion ? { suggestion } : {}) });
   log('write', `${conn.name}: ${result.ok ? `done ${result.stamp ? `${result.stamp} ` : ''}${result.id}${result.url ? ` ${result.url}` : ''}` : `NOT done: ${result.error}`}`);
   return result;
 }

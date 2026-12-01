@@ -1,0 +1,351 @@
+{
+  "sample": true,
+  "note": "Sample data only. All people, clients and numbers are made up.",
+  "rules": {
+    "urgent": {
+      "tiers": [
+        "Gold"
+      ],
+      "maxResponseHours": 8
+    },
+    "requiredLevel": {
+      "Low": 1,
+      "Medium": 2,
+      "High": 3
+    },
+    "maxOpenTickets": 10,
+    "solvedCap": 5,
+    "weights": {
+      "normal": {
+        "workload": 35,
+        "history": 30,
+        "region": 15,
+        "fit": 20
+      },
+      "urgent": {
+        "workload": 20,
+        "history": 40,
+        "region": 25,
+        "fit": 15
+      }
+    }
+  },
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "tier": "Gold",
+      "region": "India",
+      "responseHours": 4,
+      "jiraLabel": "client-acme"
+    },
+    {
+      "key": "northwind",
+      "name": "Northwind",
+      "tier": "Silver",
+      "region": "UK",
+      "responseHours": 24,
+      "jiraLabel": "client-northwind"
+    },
+    {
+      "key": "globex",
+      "name": "Globex",
+      "tier": "Bronze",
+      "region": null,
+      "responseHours": 48,
+      "jiraLabel": "client-globex"
+    }
+  ],
+  "team": [
+    {
+      "name": "Me",
+      "self": true,
+      "level": 2,
+      "region": "India",
+      "network": true,
+      "away": false,
+      "openTickets": 7,
+      "solved": {
+        "acme": 1,
+        "northwind": 2,
+        "globex": 0
+      }
+    },
+    {
+      "name": "Priya",
+      "level": 3,
+      "region": "India",
+      "network": true,
+      "away": false,
+      "openTickets": 3,
+      "solved": {
+        "acme": 4,
+        "northwind": 0,
+        "globex": 1
+      }
+    },
+    {
+      "name": "Arun",
+      "level": 2,
+      "region": "UK",
+      "network": false,
+      "away": false,
+      "openTickets": 2,
+      "solved": {
+        "acme": 0,
+        "northwind": 5,
+        "globex": 2
+      }
+    },
+    {
+      "name": "Meena",
+      "level": 3,
+      "region": "India",
+      "network": true,
+      "away": true,
+      "openTickets": 4,
+      "solved": {
+        "acme": 2,
+        "northwind": 1,
+        "globex": 0
+      }
+    },
+    {
+      "name": "Ravi",
+      "level": 1,
+      "region": "India",
+      "network": true,
+      "away": false,
+      "openTickets": 1,
+      "solved": {
+        "acme": 0,
+        "northwind": 0,
+        "globex": 0
+      }
+    },
+    {
+      "name": "Sara",
+      "level": 3,
+      "region": "UK",
+      "network": true,
+      "away": false,
+      "openTickets": 11,
+      "solved": {
+        "acme": 3,
+        "northwind": 4,
+        "globex": 2
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "summary": "VPN keeps dropping for Acme users",
+      "client": "acme",
+      "network": true,
+      "complexity": "High",
+      "expected": {
+        "urgent": true,
+        "unknown": [],
+        "ranked": [
+          {
+            "name": "Priya",
+            "score": 86
+          },
+          {
+            "name": "Me",
+            "score": 49
+          }
+        ],
+        "removed": [
+          {
+            "name": "Arun",
+            "reasons": [
+              "no network skill"
+            ]
+          },
+          {
+            "name": "Meena",
+            "reasons": [
+              "on leave"
+            ]
+          },
+          {
+            "name": "Ravi",
+            "reasons": [
+              "level too low"
+            ]
+          },
+          {
+            "name": "Sara",
+            "reasons": [
+              "too many open tickets"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "summary": "Northwind office Wi-Fi is slow",
+      "client": "northwind",
+      "network": true,
+      "complexity": "Medium",
+      "expected": {
+        "urgent": false,
+        "unknown": [],
+        "ranked": [
+          {
+            "name": "Priya",
+            "score": 45
+          },
+          {
+            "name": "Me",
+            "score": 43
+          },
+          {
+            "name": "Ravi",
+            "score": 42
+          }
+        ],
+        "removed": [
+          {
+            "name": "Arun",
+            "reasons": [
+              "no network skill"
+            ]
+          },
+          {
+            "name": "Meena",
+            "reasons": [
+              "on leave"
+            ]
+          },
+          {
+            "name": "Sara",
+            "reasons": [
+              "too many open tickets"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "summary": "Update the Globex report template",
+      "client": "globex",
+      "network": false,
+      "complexity": "Low",
+      "expected": {
+        "urgent": false,
+        "unknown": [
+          "region"
+        ],
+        "ranked": [
+          {
+            "name": "Arun",
+            "score": 71
+          },
+          {
+            "name": "Ravi",
+            "score": 61
+          },
+          {
+            "name": "Priya",
+            "score": 59
+          },
+          {
+            "name": "Me",
+            "score": 36
+          }
+        ],
+        "removed": [
+          {
+            "name": "Meena",
+            "reasons": [
+              "on leave"
+            ]
+          },
+          {
+            "name": "Sara",
+            "reasons": [
+              "too many open tickets"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "summary": "Shared drive link is broken (client not known)",
+      "client": null,
+      "network": false,
+      "complexity": "Medium",
+      "expected": {
+        "urgent": false,
+        "unknown": [
+          "past tickets",
+          "region"
+        ],
+        "ranked": [
+          {
+            "name": "Arun",
+            "score": 87
+          },
+          {
+            "name": "Priya",
+            "score": 81
+          },
+          {
+            "name": "Ravi",
+            "score": 75
+          },
+          {
+            "name": "Me",
+            "score": 55
+          }
+        ],
+        "removed": [
+          {
+            "name": "Meena",
+            "reasons": [
+              "on leave"
+            ]
+          },
+          {
+            "name": "Sara",
+            "reasons": [
+              "too many open tickets"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "summary": "Check Acme firewall rule, assign to me",
+      "client": "acme",
+      "network": true,
+      "complexity": "Medium",
+      "assignedByUser": "Me",
+      "expected": {
+        "assignee": "Me",
+        "warnings": []
+      }
+    },
+    {
+      "id": "T6",
+      "summary": "Assign the Northwind router change to Meena",
+      "client": "northwind",
+      "network": true,
+      "complexity": "Medium",
+      "assignedByUser": "Meena",
+      "expected": {
+        "assignee": "Meena",
+        "warnings": [
+          "on leave"
+        ]
+      }
+    }
+  ]
+}

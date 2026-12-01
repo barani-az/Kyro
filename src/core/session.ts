@@ -11,6 +11,7 @@ import {
   type Turn,
   JIRA_ACTIONS,
 } from './advisor.js';
+import { type AssignmentData, type Complexity, findClient, looksNetwork, type Person, rank, type Task, warningsFor } from './assignment.js';
 import type { Connection, SourceContent } from './connectors/contract.js';
 import { type AuditLog, buildPlan, executePlan, type Plan } from './executor.js';
 import type { LlmGateway } from './llm.js';
@@ -40,6 +41,22 @@ const NO = /^\s*(no|nope)[\s.!]*$/i;
 // Small talk is answered here at once: no model call, no waiting, nothing sent anywhere.
 const GREETING = /^\s*(hi|hii+|hello|hey|yo|good (morning|afternoon|evening))( there)?[\s.!]*$/i;
 const THANKS = /^\s*(thanks|thank you|thx|ty)( so much| a lot)?[\s.!]*$/i;
+// Asking for an assignee is matched by rule too, so the team's records never reach the model.
+const SUGGEST = /^\s*(who should (take|do|handle|own|get|work on) (this|it)( (task|ticket))?|suggest (an? )?(assignee|owner)|suggest someone)\s*[?.!]*\s*$/i;
+const WARNING: Record<string, string> = {
+  'on leave': 'is on leave',
+  'no network skill': 'has no network skill',
+  'level too low': 'may be too junior for this',
+  'too many open tickets': 'has too many open tickets',
+};
+const MAX_SUGGESTED = 5;
+// Replies to the suggestion, read by rule: "go ahead", "give it to Priya", "leave unassigned".
+const ACCEPT = /^(((yes( please)?|yep|yeah|ok(ay)?|sure)[, ]*)?((please )?(proceed|go ahead|go|do it|assign( it| them)?|use|pick|choose)( (with|to))?( the)?( recommended( (one|person))?| them| it| that)?)?|yes( please)?|yep|yeah|ok(ay)?|sure|looks good|lgtm|(the )?recommended( (one|person))?)( please)?$/;
+const NAMING = /^((yes|ok(ay)?)[, ]+)?(please )?(assign( (it|this))?( to)? |give (it|this) to |go (ahead )?with |proceed with |pick |choose |select |use )?/;
+const MYSELF = /^(me|myself|(i'?ll|i will|let me) (take|do|handle) (it|this))$/;
+const UNASSIGNED = /^(leave (it )?unassigned|unassigned|no ?one|nobody|don'?t assign( it| anyone)?)$/;
+const COMPLEXITY = /^(?:(?:set|change|make) )?(?:the |it |it's )?(?:complexity (?:is |to )?(low|medium|high)|(low|medium|high) complexity)$/;
+const NETWORK = /^(?:this is |it'?s |it is )?(not )?a network (task|issue)$/;
 
 
 export type CoreToUi =
@@ -48,7 +65,7 @@ export type CoreToUi =
   | { type: 'assistant'; text: string; reasoning?: string; suggestions?: string[]; action?: 'screenshot' }
   | { type: 'question'; question: Question }
   | { type: 'draft'; connection: string; rows: { field: string; value: string; assumed: boolean }[] }
-  | { type: 'card'; card: ConfirmationCard; canConfirm: boolean; unresolved: string[]; options: string[]; errors: string[] }
+  | { type: 'card'; card: ConfirmationCard; canConfirm: boolean; unresolved: string[]; options: string[]; errors: string[]; canSuggest?: boolean }
   | { type: 'result'; ok: boolean; text: string; url?: string; stamp?: string; linkText?: string; suggestions?: string[] }
   | { type: 'signin'; tool: ConnectTool; service: string; how: 'browser' | 'code'; text: string; url?: string; code?: string; alt?: Candidate }
   | { type: 'error'; message: string };
@@ -137,7 +154,12 @@ type State =
   | { kind: 'asking'; request: string; conn: Connection; qn: Questionnaire; source?: SourceContent; shots?: string[] }
   | { kind: 'confirming'; request: string; conn: Connection; qn: Questionnaire; plan: Plan; unresolved: string[]; source?: SourceContent; shots?: string[] }
   | { kind: 'connect'; step: 'tool' | 'account' | 'retry' | 'manage'; tool?: ConnectTool; work?: boolean; choices: Candidate[]; connected?: ConnectTool[] }
-  | { kind: 'signing-in'; tool: ConnectTool; work?: boolean; how: 'browser' | 'code' };
+  | { kind: 'signing-in'; tool: ConnectTool; work?: boolean; how: 'browser' | 'code' }
+  /** Choosing an assignee for an open draft, in plain replies. The draft is kept until something is picked. */
+  | { kind: 'suggest'; draft: Draft; step: 'client' | 'rank'; task: Task; ranked: Person[]; recommended?: Person };
+
+/** A ticket draft: still being asked about, or on its confirmation card. */
+type Draft = Extract<State, { kind: 'asking' | 'confirming' }>;
 
 export interface SessionDeps {
   connections: Connection[];
@@ -155,6 +177,8 @@ export interface SessionDeps {
   autoCreate?: () => boolean;
   /** Sign-in for /connect. Without it, /connect says it is not available. */
   connect?: ConnectHooks;
+  /** Team and client records used to suggest an assignee. Without them, nothing is suggested. */
+  assignment?: AssignmentData;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -179,6 +203,8 @@ export class Session {
   private lastCard?: CoreToUi;
   /** True while a draft came out of a conversation: then it is never created without the user saying so. */
   private conversational = false;
+  /** Who was ranked for the open draft, kept for the card's warnings and the audit log. */
+  private suggested?: { names: string[]; complexity: Complexity };
 
   constructor(private deps: SessionDeps) {}
 
@@ -340,6 +366,15 @@ export class Session {
     // Commands are handled here and never reach the LLM.
     const command = text.trim().match(/^\/(\w+)/)?.[1]?.toLowerCase();
     if (command) return command === 'connect' ? this.connectMenu() : [{ type: 'info', text: `Unknown command /${command}. Try /connect.` }];
+    if (this.state.kind === 'suggest') {
+      if (!images?.length) {
+        if (CANCEL.test(text)) return this.drop();
+        const replied = await this.onSuggestReply(text);
+        if (replied) return replied;
+      }
+      this.state = this.state.draft; // anything else is about the draft itself
+    }
+    if (this.deps.assignment && !images?.length && SUGGEST.test(text)) return this.startSuggestion();
     const live = this.state.kind === 'asking' || this.state.kind === 'confirming' ? this.state : undefined;
     if (live && !images?.length) {
       if (CANCEL.test(text) || (live.kind === 'confirming' && NO.test(text))) return this.drop();
@@ -527,6 +562,7 @@ export class Session {
   ): Promise<CoreToUi[]> {
     if (conn.connector.manifest.type === 'ms365') this.aimAtSource(understanding);
     const qn = new Questionnaire(conn, understanding, this.deps.profile ?? 'guided', this.deps.prefs ?? {});
+    if (this.state.kind !== 'asking' && this.state.kind !== 'confirming') this.suggested = undefined; // a new draft
     // Only a ticket keeps a screenshot: an email or a To Do task made next isn't about it.
     this.state = { kind: 'asking', request, conn, qn, source, shots: conn.connector.attach ? shots : undefined };
     return [{ type: 'info', text: `Using ${conn.name}.` }, ...(await this.advance())];
@@ -573,6 +609,8 @@ export class Session {
       }
       return [{ type: 'info', text: 'Finish signing in first, or press Cancel.' }];
     }
+    if (s.kind === 'suggest') return msg.text ? this.submit(msg.text) : [{ type: 'info', text: 'Name who should take it, or say "go ahead".' }];
+    if (this.deps.assignment && msg.text && !msg.choiceId && SUGGEST.test(msg.text)) return this.startSuggestion();
     if (s.kind === 'connect') {
       const m = matchAnswer(msg.text ?? '', s.choices);
       const chosen = s.choices.find((c) => c.id === msg.choiceId) ?? (m.kind === 'one' ? m.matches[0] : undefined);
@@ -664,9 +702,11 @@ export class Session {
       !qn.fields.action && shots?.length ? `Also attaches ${shots.length === 1 ? 'the screenshot' : `${shots.length} screenshots`}` : '',
       // A value the user gave that has nowhere to go here is said, not silently dropped.
       (!qn.fields.action || qn.fields.action.id === 'edit') && qn.unused().length ? `Not set, there is no field for: ${qn.unused().join(', ')}` : '',
+      ...(await this.assigneeNotes(conn, qn, request)),
     ].filter(Boolean);
     this.lastCard = {
       type: 'card',
+      ...(this.deps.assignment && !qn.fields.action && schema.properties?.assignee ? { canSuggest: true } : {}),
       card: notes.length ? { ...plan.card, warnings: [...plan.card.warnings, ...notes] } : plan.card,
       canConfirm: unresolved.length === 0 && plan.errors.length === 0 && !conn.readOnly,
       unresolved: titles,
@@ -712,7 +752,9 @@ export class Session {
     // Settled before the write starts, so a second press (a double-click) while Jira works finds nothing to confirm.
     this.state = { kind: 'idle' };
     this.conversational = false;
-    const result = await executePlan(s.conn, s.plan, s.request, this.deps.audit);
+    const suggestion = this.suggested && !s.qn.fields.action ? { suggested: this.suggested.names, chosen: s.qn.fields.assignee?.label ?? 'unassigned' } : undefined;
+    this.suggested = undefined;
+    const result = await executePlan(s.conn, s.plan, s.request, this.deps.audit, suggestion);
     this.issueCache = undefined;
     if (!result.ok) return [{ type: 'result', ok: false, text: result.error }];
     // A new issue, not a change to one or a Microsoft 365 action: only it gets follow-ups and the email's files.
@@ -806,6 +848,167 @@ export class Session {
     if (acts.includes('email')) out.push(`Email someone about ${key}`);
     if (acts.includes('task')) out.push(`Remind me to follow up on ${key} on Friday`);
     return out.slice(0, 3);
+  }
+
+  /** What the draft says about the task: first guesses the user can change on screen. */
+  private taskOf(qn: Questionnaire, request: string): Task {
+    const text = `${qn.fields.summary?.label ?? ''} ${qn.fields.description?.label ?? ''} ${request}`;
+    return { client: findClient(this.deps.assignment!, text)?.key, network: looksNetwork(text), complexity: 'Medium' };
+  }
+
+  private async startSuggestion(): Promise<CoreToUi[]> {
+    const s = this.state;
+    if ((s.kind !== 'asking' && s.kind !== 'confirming') || s.qn.fields.action) {
+      return [{ type: 'info', text: 'Draft a ticket first, then ask who should take it.' }];
+    }
+    if (!(await s.qn.schema()).properties?.assignee) {
+      const why = s.qn.fields.project && s.qn.fields.issuetype ? 'This kind of issue has no assignee field.' : 'Choose the project and issue type first, then ask who should take it.';
+      return [{ type: 'info', text: why }, ...this.repeatPrompt()];
+    }
+    const task = this.taskOf(s.qn, s.request);
+    return task.client ? this.showRanking(s, task) : this.askClient(s, task);
+  }
+
+  private askClient(draft: Draft, task: Task): CoreToUi[] {
+    this.state = { kind: 'suggest', draft, step: 'client', task, ranked: [] };
+    const names = this.deps.assignment!.clients.map((c) => c.name);
+    return [{ type: 'assistant', text: 'Which client is this for? Name one, or say "no client".', suggestions: [...names, 'No client'] }];
+  }
+
+  /** The ranking as a chat reply: who fits, why, and who is recommended. */
+  private showRanking(draft: Draft, task: Task): CoreToUi[] {
+    const data = this.deps.assignment!;
+    const r = rank(data, task);
+    const client = data.clients.find((c) => c.key === task.client);
+    const about = client ? [client.tier, client.region, client.responseHours != null ? `${client.responseHours}-hour response` : ''].filter(Boolean).join(', ') : '';
+    const top = r.ranked.slice(0, MAX_SUGGESTED);
+    const best = r.nobodyFits ? undefined : top[0]?.person;
+    this.state = { kind: 'suggest', draft, step: 'rank', task, ranked: top.map((x) => x.person), recommended: best };
+
+    const lines = top.map(({ person: p, score, warnings }, i) => {
+      const facts = [
+        p.openTickets != null ? `${p.openTickets} open ticket${p.openTickets === 1 ? '' : 's'}` : '',
+        client && p.solved ? `solved ${p.solved[client.key] ?? 0} for ${client.name}` : '',
+        client?.region && p.region ? (p.region === client.region ? 'same region' : 'other region') : '',
+        ...warnings,
+      ].filter(Boolean);
+      return `${i + 1}. ${p.name} (score ${score})${facts.length ? `: ${facts.join(', ')}` : ''}`;
+    });
+
+    let verdict = 'I cannot recommend anyone: nobody passes the checks.';
+    if (best) {
+      // Only strengths the numbers show, compared with the others listed.
+      const others = top.slice(1).map((x) => x.person);
+      const solved = (p: Person) => (client ? (p.solved?.[client.key] ?? 0) : 0);
+      const why = [
+        client && solved(best) > 0 && others.every((p) => solved(p) < solved(best)) ? `most ${client.name} tickets solved` : '',
+        best.openTickets != null && others.length && others.every((p) => (p.openTickets ?? Infinity) > best.openTickets!) ? 'fewest open tickets' : '',
+        client?.region && best.region === client.region ? 'same region as the client' : '',
+      ].filter(Boolean);
+      verdict = `I recommend ${best.self ? 'you take it' : best.name}: ${why.join(', ') || 'the highest score overall'}.`;
+      if (r.similar) verdict += ` It is close, though: ${top[1].person.name} scores almost the same.`;
+    }
+    const go = best ? `Say "go ahead" to assign ${best.self ? 'yourself' : best.name}, name someone else, or say "leave unassigned".` : 'Name who should take it, or say "leave unassigned".';
+
+    const text = [
+      `I looked at the team for this ticket${data.sample ? ' (sample data, not your real team)' : ''}.`,
+      [
+        `Task: ${client ? `${client.name}${about ? ` (${about})` : ''}` : 'no client'}, ${task.network ? 'network task' : 'not a network task'}, ${task.complexity} complexity.`,
+        r.urgent ? ` ${client!.name} is urgent, so past experience counts for more.` : '',
+      ].join(''),
+      '',
+      ...lines,
+      '',
+      r.removed.length ? `Not suggested: ${r.removed.map((x) => `${x.person.name} (${x.reasons.join(', ')})`).join(', ')}` : '',
+      r.unknown.length ? `Unknown: ${r.unknown.join(', ')}` : '',
+      verdict,
+      go,
+    ];
+    // Blank lines separate the parts; a part with nothing to say leaves no gap.
+    const body = text.filter((line, i) => line || text[i - 1]).join('\n');
+    const suggestions = [
+      ...(best && !best.self ? [`Go with ${best.name}`] : []),
+      'Assign to me',
+      'Leave unassigned',
+    ];
+    return [{ type: 'assistant', text: body, suggestions }];
+  }
+
+  /** What the user said back to the suggestion, or undefined when it is about something else. */
+  private async onSuggestReply(said: string): Promise<CoreToUi[] | undefined> {
+    const s = this.state;
+    if (s.kind !== 'suggest') return;
+    const data = this.deps.assignment!;
+    const { draft, task } = s;
+    const text = said.trim().toLowerCase().replace(/[\s.!?]+$/, '');
+    if (!text) return;
+
+    const named = text.replace(/^(?:(?:the )?client is |for )/, '');
+    const client = data.clients.find((c) => c.name.toLowerCase() === named);
+    if (client) return this.showRanking(draft, { ...task, client: client.key });
+    if (text === 'no client') return this.showRanking(draft, { ...task, client: undefined });
+    if (s.step === 'client') return;
+
+    const complexity = text.match(COMPLEXITY);
+    if (complexity) {
+      const level = complexity[1] ?? complexity[2];
+      return this.showRanking(draft, { ...task, complexity: (level[0].toUpperCase() + level.slice(1)) as Complexity });
+    }
+    const network = text.match(NETWORK);
+    if (network) return this.showRanking(draft, { ...task, network: !network[1] });
+
+    const who = 'Name them, or say "leave unassigned".';
+    if (NO.test(text)) return [{ type: 'assistant', text: `Who should take it instead? ${who}` }];
+    if (ACCEPT.test(text)) return s.recommended ? this.assignTo(s.recommended) : [{ type: 'assistant', text: `Who should take it? ${who}` }];
+    if (UNASSIGNED.test(text)) return this.assignTo('nobody');
+    if (/^some(one|body) else$/.test(text)) return this.assignTo('ask');
+
+    const name = text.replace(NAMING, '').replace(/ (please|instead)$/, '');
+    if (MYSELF.test(name)) return this.assignTo('me');
+    if (/^[1-9]$/.test(name)) return s.ranked[Number(name) - 1] ? this.assignTo(s.ranked[Number(name) - 1]) : undefined;
+    // A full name, or a first name only one person has. Anyone on the team can be named, suggested or not.
+    const full = data.team.filter((p) => p.name.toLowerCase() === name);
+    const found = full.length ? full : data.team.filter((p) => p.name.toLowerCase().split(' ')[0] === name);
+    return found.length === 1 ? this.assignTo(found[0]) : undefined;
+  }
+
+  /** Put the pick on the draft and carry on to its card; nothing is created without a confirm. */
+  private async assignTo(pick: Person | 'me' | 'nobody' | 'ask'): Promise<CoreToUi[]> {
+    const s = this.state;
+    if (s.kind !== 'suggest') return [];
+    const { request, conn, qn, source, shots } = s.draft;
+    this.state = { kind: 'asking', request, conn, qn, source, shots };
+    this.conversational = true;
+    this.suggested = { names: s.ranked.map((p) => p.name), complexity: s.task.complexity };
+    if (pick === 'ask') {
+      qn.change('assignee');
+      this.lastQuestion = await qn.reopen('assignee');
+      return [{ type: 'question', question: this.lastQuestion }];
+    }
+    if (pick === 'nobody') qn.change('assignee');
+    else if (pick === 'me' || pick.self) qn.change('assignee', (await conn.connector.lookup('user', 'me'))[0] ?? 'me');
+    else qn.change('assignee', pick.jiraAccountId ? { id: pick.jiraAccountId, label: pick.name } : pick.name);
+    return this.advance();
+  }
+
+  /** Warnings for the card about whoever is assigned, picked from a suggestion or named by the user. */
+  private async assigneeNotes(conn: Connection, qn: Questionnaire, request: string): Promise<string[]> {
+    const data = this.deps.assignment;
+    const chosen = qn.fields.assignee;
+    if (!data || !chosen || qn.fields.action) return [];
+    const out = this.suggested && data.sample ? ["The ranking used sample data, not your team's real records."] : [];
+    let person = data.team.find((p) => p.jiraAccountId === chosen.id) ?? data.team.find((p) => p.name.toLowerCase() === chosen.label.toLowerCase());
+    const self = data.team.find((p) => p.self);
+    if (!person && self) {
+      const me = await conn.connector.lookup('user', 'me').catch(() => []);
+      if (me[0]?.id === chosen.id) person = self;
+    }
+    if (person) {
+      const task = this.taskOf(qn, request);
+      const why = warningsFor(data, person, { ...task, complexity: this.suggested?.complexity ?? task.complexity });
+      if (why.length) out.push(`Check the assignee: ${chosen.label} ${why.map((w) => WARNING[w] ?? w).join(' and ')}${data.sample ? ' (sample data)' : ''}.`);
+    }
+    return out;
   }
 
   /** /connect: which tool, with each one's live status. */

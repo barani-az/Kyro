@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { type AssignmentData, loadAssignment } from '../core/assignment.js';
 import type { Connection } from '../core/connectors/contract.js';
 import { ROVO_URL, RovoJiraConnector } from '../core/connectors/rovo.js';
 import { AuditLog } from '../core/executor.js';
@@ -96,7 +97,15 @@ export async function createApp(env: NodeJS.ProcessEnv, opts: AppOptions) {
       fs.writeFileSync(savedFile, JSON.stringify(saved, null, 2));
     },
   });
-  const session = new Session({ connections, audit, llm, autoCreate: opts.autoCreate, connect });
+  // The team's own file if there is one, else the sample, which the window says is sample data.
+  let assignment: AssignmentData | undefined;
+  try {
+    assignment = loadAssignment(path.join(opts.dataDir, 'assignment.json')) ?? loadAssignment(path.join(root, 'config', 'assignment.sample.json'));
+    if (assignment) log('app', `assignee suggestions: ${assignment.team.length} people${assignment.sample ? ' (sample data)' : ''}`);
+  } catch (e) {
+    log('app', (e as Error).message);
+  }
+  const session = new Session({ connections, audit, llm, autoCreate: opts.autoCreate, connect, assignment });
   log('app', `ready: connections ${connections.map((c) => `${c.name}${c.readOnly ? ' (read-only)' : ''}`).join(', ') || 'none'}; AI ${llm ? 'on' : 'off (built-in rules)'}`);
   if (rovoError) log('app', `Atlassian Rovo not connected: ${rovoError}`);
   if (m365Error) log('app', `Microsoft 365 not connected: ${m365Error}`);
