@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('api', {
   resize: (height: number) => ipcRenderer.send('assistant:resize', height),
   /** The tickets-without-asking switch on the connections screen. Resolves with the new setting. */
   setAutoCreate: (on: boolean): Promise<boolean> => ipcRenderer.invoke('assistant:autocreate', on),
+  /** The theme button: light or dark for every window, remembered for next time. */
+  setTheme: (theme: 'light' | 'dark') => ipcRenderer.invoke('assistant:theme', theme),
   onFocus: (cb: () => void) => ipcRenderer.on('assistant:focus', () => cb()),
   onAvail: (cb: (height: number) => void) => ipcRenderer.on('assistant:avail', (_e, h: number) => cb(h)),
 });

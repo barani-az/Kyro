@@ -8,6 +8,9 @@
 <script>
   // "Glass" mode = the system blurs what is behind the window (Windows acrylic, macOS vibrancy), so surfaces are translucent and the window fills itself.
   if (new URLSearchParams(location.search).get('glass') === '1') document.documentElement.classList.add('glass');
+  // Light or dark, set before the first paint. The page switches on this attribute itself, so the theme button
+  // can change it at once; it starts from the system setting, which the main process sets to the saved choice.
+  document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 </script>
 <style>
   /*
@@ -22,7 +25,7 @@
   @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: block; src: url('fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2'); }
   @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500; font-display: block; src: url('fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2'); }
   :root {
-    color-scheme: light dark;
+    color-scheme: light;
     --sans: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     --serif: "Instrument Serif", "Sitka Display", Georgia, serif;
     --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
@@ -38,9 +41,11 @@
     --bad: #a3321a; --bad-dot: #c8401e; --ok: #5f8f6a; --ok-text: #3f6b4a;
     --panel: rgba(250, 247, 241, .97); --edge: rgba(27, 26, 23, .1); --shadow: 0 12px 28px rgba(60, 48, 20, .25), 0 1px 2px rgba(60, 48, 20, .2);
     --out-ease: cubic-bezier(.2, .8, .2, 1);
+    --backdrop: #e9e5de; /* roughly what the Mac's light blur looks like: hides it while the theme crossfades */
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
+  :root[data-theme='dark'] {
+      color-scheme: dark;
+      --backdrop: #26231f;
       --ink: #f3eee6; --body: #e7e1d7; --sub: #c9c1b4; --label: #a59d90;
       --hair: rgba(255, 255, 255, .08); --dotted: rgba(255, 255, 255, .18); --dash: rgba(255, 255, 255, .18);
       --sel: rgba(255, 255, 255, .07); --user: rgba(243, 238, 230, .92); --user-ink: #1b1a17;
@@ -52,10 +57,9 @@
       --live: #f0c36a; --live-dot: #e0a940; --caution: rgba(224, 169, 64, .16);
       --bad: #ff9b85; --bad-dot: #ef7a4e; --ok: #7fc196; --ok-text: #9fd6b2;
       --panel: rgba(32, 30, 26, .97); --edge: rgba(255, 255, 255, .1); --shadow: 0 12px 28px rgba(0, 0, 0, .55), 0 1px 2px rgba(0, 0, 0, .5);
-    }
   }
   html.glass { --panel: rgba(252, 250, 246, .56); }
-  @media (prefers-color-scheme: dark) { html.glass { --panel: rgba(36, 33, 29, .58); } }
+  html.glass[data-theme='dark'] { --panel: rgba(36, 33, 29, .58); }
 
   * { box-sizing: border-box; }
   html, body { margin: 0; background: transparent; }
@@ -69,22 +73,20 @@
   html.glass #shell { max-width: none; margin: 0; border-radius: 0; border: 0; box-shadow: none; }
 
   /* ---- Launcher ---- */
-  #bar { -webkit-app-region: drag; display: flex; align-items: center; gap: 12px; height: 54px; padding: 0 10px 0 18px; }
+  #bar { -webkit-app-region: drag; display: flex; align-items: center; gap: 14px; height: 70px; padding: 0 14px 0 22px; }
   .logo { display: block; flex: none; }
-  .prompt { width: 22px; height: 22px; }
+  .prompt { width: 24px; height: 24px; }
   #shell.busy .prompt { animation: pulse 1.4s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .35; } }
-  #input { -webkit-app-region: no-drag; flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: 400 16px/22px var(--sans); letter-spacing: -.01em; caret-color: var(--accent); }
+  #input { -webkit-app-region: no-drag; flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: 400 19px/26px var(--sans); letter-spacing: -.01em; caret-color: var(--accent); }
   #input::placeholder { color: var(--label); }
   .kbd { display: inline-grid; place-items: center; height: 22px; min-width: 22px; padding: 0 7px; border-radius: 7px; background: var(--chip); border: 1px solid var(--chip-edge); box-shadow: 0 0 0 .5px var(--hair); font: 500 11px/1 var(--mono); color: var(--body); flex: none; }
   .icon { -webkit-app-region: no-drag; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--label); cursor: pointer; flex: none; }
   .icon:hover { background: var(--sel); color: var(--ink); }
   .icon[hidden] { display: none; }
-  #toggle svg { transition: transform .15s; }
-  #toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
   button:focus-visible, .opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-  #prog { position: absolute; left: 18px; right: 18px; top: 53px; height: 1px; overflow: hidden; opacity: 0; transition: opacity .15s; pointer-events: none; }
+  #prog { position: absolute; left: 22px; right: 22px; top: 69px; height: 1px; overflow: hidden; opacity: 0; transition: opacity .15s; pointer-events: none; }
   #prog::before { content: ''; position: absolute; top: 0; height: 100%; width: 26%; background: var(--accent); animation: slide 1.15s cubic-bezier(.4, 0, .2, 1) infinite; }
   #shell.busy #prog { opacity: 1; }
   @keyframes slide { from { left: -26%; } to { left: 100%; } }
@@ -217,9 +219,9 @@
   #shell.chat #out > :first-child { margin-top: auto; } /* a short conversation sits just above the message box */
   #shell.chat #out > * { flex: none; }
   #shell.chat #cmds { order: 2; flex: none; margin: 0 14px 8px; border: 1px solid var(--slip-edge); border-radius: 20px; background: var(--slip); box-shadow: var(--slip-shadow); }
-  #shell.chat #bar { order: 3; height: auto; min-height: 52px; flex: none; margin: 0 14px 8px; padding: 6px 8px 6px 20px; gap: 6px; border-radius: 26px; background: var(--box); border: 1px solid var(--box-edge); box-shadow: var(--box-ring); }
+  #shell.chat #bar { order: 3; height: auto; min-height: 52px; flex: none; margin: 0 14px 14px; padding: 6px 8px 6px 20px; gap: 6px; border-radius: 26px; background: var(--box); border: 1px solid var(--box-edge); box-shadow: var(--box-ring); }
   #shell.chat #bar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
-  #shell.chat #bar .prompt, #shell.chat #kb, #shell.chat #toggle { display: none; }
+  #shell.chat #bar .prompt, #shell.chat #kb { display: none; }
   #shell.chat #input { font-size: 14.5px; line-height: 20px; letter-spacing: 0; }
   #shell.chat #prog { display: none; } /* the thinking dots show work in progress */
   #shell.chat #foot { order: 4; flex: none; }
@@ -241,16 +243,25 @@
   @keyframes slip { from { opacity: 0; transform: translateY(14px); } }
   @keyframes draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
   @keyframes shake { 25% { transform: translateX(-3px); } 50% { transform: translateX(3px); } 75% { transform: translateX(-2px); } }
-  /* The launcher: just the request, a screenshot, three examples and one status line. */
-  #shell:not(.chat) #kb, #shell:not(.chat) #hist, #shell:not(.chat) #toggle, #shell.chat #hist { display: none; }
+  /* Switching light and dark: one even crossfade, and the new icon turns into place.
+     With glass, the Mac's blur changes in a single frame, so for the length of the fade a solid layer close to it
+     covers the blur and moves from the old colour to the new (--vt-from and --vt-to are set by the button). */
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .42s; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
+  html.glass::view-transition { animation: vt-backdrop .42s cubic-bezier(.4, 0, .2, 1) both; }
+  @keyframes vt-backdrop { from { background: var(--vt-from); } to { background: var(--vt-to); } }
+  #themebtn svg { animation: turn .34s cubic-bezier(.2, .8, .2, 1); }
+  @keyframes turn { from { opacity: 0; transform: rotate(-90deg) scale(.6); } }
+  /* The launcher: just the request, a screenshot, one tip and one status line. */
+  #shell:not(.chat) #kb, #shell:not(.chat) #hist, #shell.chat #hist { display: none; }
   #shell:not(.chat) #out { border-top: 0; margin: 0 10px; padding: 14px 2px 8px; border-top: 1px solid var(--hair); gap: 2px; }
-  #shell:not(.chat) .opt.home { min-height: 46px; border-radius: 14px; gap: 14px; padding: 0 12px; }
+  .tip { display: flex; align-items: baseline; gap: 10px; margin: 0; padding: 2px 12px 4px; font-size: 13.5px; line-height: 20px; color: var(--sub); }
+  .tip b { flex: none; font: 500 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--label); }
   #shell:not(.chat) #foot { height: auto; padding: 4px 24px 18px; }
   .runkeys { font: 500 11px/1 var(--mono); }
   .auto { color: var(--live); }
   #shell.chat #foot { display: none; }
   #autohint { display: none; }
-  #shell.chat #autohint.on { display: block; order: 4; flex: none; margin: -2px 0 8px; text-align: center; font: 500 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--live); }
+  #shell.chat #autohint.on { display: block; order: 4; flex: none; margin: -6px 0 12px; text-align: center; font: 500 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--live); }
   #cmds .opt .k { flex: none; font: 500 11px/1 var(--mono); color: var(--label); }
   .draft { display: none; }
 
@@ -317,6 +328,7 @@
     @keyframes rise { from { opacity: 0; } }
     @keyframes slip { from { opacity: 0; } }
     @keyframes shake { from { opacity: 0; } }
+    @keyframes turn { from { opacity: 0; } }
     .btn:active, #send:active { transform: none; }
     #prog::before { animation: none; }
     .done .tick path { animation: none; }
@@ -341,6 +353,7 @@
 <div id="shell">
   <div id="head">
     <span class="who"><svg class="logo" aria-hidden="true"><use href="#kyro"/></svg>Kyro</span>
+    <button type="button" class="icon" id="themebtn" aria-label="Switch to dark mode" title="Switch to dark mode" hidden></button>
     <button type="button" class="icon" id="newchat" aria-label="New chat" title="New chat (Ctrl+N)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     <button type="button" class="icon" id="closebtn" aria-label="Hide" title="Hide (Esc)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
@@ -356,9 +369,6 @@
     <button type="button" id="send" aria-label="Send" title="Send (Enter)" hidden><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg></button>
     <button id="hist" class="icon" type="button" aria-label="History (Ctrl+H)" title="History (Ctrl+H)">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2.1 1.3"/></svg>
-    </button>
-    <button id="toggle" class="icon" type="button" aria-label="Show suggestions and recent tickets" aria-expanded="false" title="Suggestions (Down arrow)">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6"/></svg>
     </button>
   </div>
   <div id="prog"></div>
@@ -381,7 +391,6 @@ const kb = document.getElementById('kb');
 const sendBtn = document.getElementById('send');
 const att = document.getElementById('att');
 const attimg = document.getElementById('attimg');
-const toggle = document.getElementById('toggle');
 const DEFAULT_PLACEHOLDER = input.placeholder;
 const LABELS = { project: 'Project', issuetype: 'Type', summary: 'Summary', priority: 'Priority', assignee: 'Assignee', components: 'Component', description: 'Description', labels: 'Labels', parent: 'Parent' };
 const label = k => LABELS[k] || (k.charAt(0).toUpperCase() + k.slice(1));
@@ -404,7 +413,7 @@ let draftEl = null;
 let cardAct = null;     // what Enter does while a confirmation card is showing
 let opts = [];          // selectable rows for the current screen: { el, run }
 let sel = -1;
-let suggestOpen = false;
+let tipOpen = false;
 let histOpen = false;
 let images = [];        // attached screenshots (data URLs), sent with the next request only when the user presses Enter
 
@@ -420,7 +429,7 @@ const kbd = t => el('span', { class: 'kbd', text: t });
 
 function show() {
   out.hidden = false; foot.hidden = false;
-  if (suggestOpen || histOpen || shell.classList.contains('chat')) return;
+  if (tipOpen || histOpen || shell.classList.contains('chat')) return;
   shell.classList.add('chat');
   if (!out.querySelector('.stamp-time')) out.prepend(el('div', { class: 'stamp-time', text: 'Today · ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }));
   hint();
@@ -429,13 +438,13 @@ const CARD_PLACEHOLDER = 'Reply, or change something';
 let cardEl = null;
 let stashed = null;     // the conversation, parked while suggestions or history are on screen
 
-// The launcher shows its examples whenever nothing else is on screen.
-function home() { if (!shell.classList.contains('chat') && !histOpen && !suggestOpen) showSuggestions(); }
+// The launcher shows its tip whenever nothing else is on screen.
+function home() { if (!shell.classList.contains('chat') && !histOpen) showTip(); }
 function reset() {
   out.replaceChildren(); out.hidden = true; foot.hidden = true;
-  pending = null; questionEl = null; draftEl = null; cardEl = null; cardAct = null; opts = []; sel = -1; suggestOpen = false; histOpen = false; stashed = null;
+  pending = null; questionEl = null; draftEl = null; cardEl = null; cardAct = null; opts = []; sel = -1; tipOpen = false; histOpen = false; stashed = null;
   shell.classList.remove('chat');
-  toggle.setAttribute('aria-expanded', 'false'); hint();
+  hint();
 }
 
 // Take the waiting question or card off the screen: the next reply brings back whatever still applies.
@@ -448,13 +457,13 @@ function clearPrompt() {
 
 // Suggestions and history borrow the results area and give the conversation back when closed.
 function openPanel() {
-  if (!suggestOpen && !histOpen) stashed = { nodes: [...out.childNodes], pending, questionEl, draftEl, cardEl, cardAct, opts, sel };
+  if (!tipOpen && !histOpen) stashed = { nodes: [...out.childNodes], pending, questionEl, draftEl, cardEl, cardAct, opts, sel };
   const keep = stashed;
   reset();
   stashed = keep;
 }
 function closePanel() {
-  if (!suggestOpen && !histOpen) return;
+  if (!tipOpen && !histOpen) return;
   const s = stashed;
   reset();
   if (!s || !s.nodes.length) return;
@@ -518,7 +527,6 @@ function hint() {
     : pending ? [['↑↓', 'choose'], ['Enter', 'select'], ['Esc', 'close']]
     : cardAct ? [['Enter', 'create'], ['Esc', 'close']]
     : histOpen ? [['↑↓', 'move'], ['Enter', 'open'], ['Esc', 'close']]
-    : suggestOpen ? [['↑↓', 'move'], ['Enter', 'use'], ['Esc', 'close']]
     : [['Enter', 'send'], ...(out.childElementCount ? [[MOD + 'N', 'new']] : []), ['Esc', 'close']];
   document.getElementById('keys').replaceChildren(...keys.map(([a, b]) => el('span', {}, kbd(a), b)));
 }
@@ -890,34 +898,29 @@ function renderResult(m) {
 }
 
 // The icon and app name for an example request.
-function kindOf(text) {
-  if (/\b(e-?mail)\b/i.test(text) && !/\bticket\b/i.test(text)) return ['M4 6.5h16v11H4zM4.5 7.5l7.5 5.5 7.5-5.5', 'EMAIL'];
-  if (/\b(meeting|invite|calendar)\b/i.test(text)) return ['M5 6.5h14v13H5zM5 10.5h14M9 4v4M15 4v4', 'CALENDAR'];
-  return ['M4 6.5h16v3a2.5 2.5 0 0 0 0 5v3H4v-3a2.5 2.5 0 0 0 0-5zM14.5 7v1.5M14.5 11v2M14.5 15.5V17', 'JIRA'];
-}
-
-// Three example requests under the launcher.
-async function showSuggestions() {
+// One tip under the launcher, a different one each time the window opens.
+const TIPS = [
+  'Paste a screenshot with ' + MOD + 'V and Kyro reads the error from it.',
+  'Say “assign it to me, deadline is Friday” and each detail goes into its own Jira field.',
+  'Make a ticket from an email: “make a ticket from Priya’s mail”.',
+  'Do several things at once: “move ABC-12 to Done and tick off its To Do”.',
+  '“Notify Priya in the comments” adds an @mention, so Jira tells her.',
+  'Book a meeting in one sentence: “meeting with Priya on Monday at 3 pm about the fix”.',
+  'Turn your open tickets into tasks: “add my Jira tickets to my To Do”.',
+  'Change a draft by saying so: “make it highest”.',
+  'Press ' + MOD + 'H to see every ticket you’ve created.',
+  'Type / to see the commands, like /connect.',
+  'Emails and invites always wait for your OK. Nothing is sent until you confirm.',
+  'Press ' + MOD + 'N to start a new conversation.',
+];
+let tipAt = Math.floor(Math.random() * TIPS.length);
+function showTip() {
   if (busy) return;
-  openPanel(); suggestOpen = true;
-  const r = await transport.connections().catch(() => ({ examples: [] }));
-  if (!suggestOpen) return; // something else took over while the examples loaded
-  const fill = text => () => { closeSuggestions(); input.value = text; input.focus(); hint(); };
-  const rows = (r.examples || []).slice(0, 3).map(t => {
-    const [d, app] = kindOf(t);
-    const icon = el('span', { class: 'n icon-cell' });
-    icon.innerHTML = svg(d, 17);
-    const row = el('div', { class: 'opt home', role: 'button', tabindex: '-1' }, icon, el('span', { class: 't', text: t }), el('span', { class: 'd app', text: app }));
-    row.addEventListener('click', fill(t));
-    return { el: row, run: fill(t) };
-  });
-  const wrap = el('div', { class: 'opts' }, ...rows.map(x => x.el));
-  if (!rows.length) wrap.append(el('div', { class: 'meta', text: 'Describe a task or a problem, or type /connect.' }));
-  add(wrap);
-  setOpts(rows);
+  if (tipOpen) out.replaceChildren(); else { openPanel(); tipOpen = true; }
+  add(el('p', { class: 'tip' }, el('b', { text: 'Tip' }), TIPS[tipAt]));
+  setOpts([]);
   loadStatus();
 }
-function closeSuggestions() { closePanel(); }
 
 // When a ticket was created, as a group heading (Today, Yesterday, a date) and a clock time.
 function when(iso) {
@@ -953,16 +956,15 @@ async function showHistory() {
   add(wrap);
   setOpts(rows); loadStatus();
 }
-document.getElementById('hist').addEventListener('click', () => { histOpen ? closeSuggestions() : showHistory(); input.focus(); });
+document.getElementById('hist').addEventListener('click', () => { histOpen ? closePanel() : showHistory(); input.focus(); });
 
 
 input.addEventListener('input', () => {
-  if (histOpen || (suggestOpen && input.value.startsWith('/'))) closeSuggestions();
+  if (histOpen || (tipOpen && input.value.startsWith('/'))) closePanel();
   updateCmds();
   if (!input.value) home();
   hint();
 });
-toggle.addEventListener('click', () => { suggestOpen ? closeSuggestions() : showSuggestions(); input.focus(); });
 const shotBtn = document.getElementById('shotbtn');
 shotBtn.hidden = !(bridge && bridge.capture);
 shotBtn.addEventListener('click', async () => {
@@ -977,6 +979,32 @@ shotBtn.addEventListener('click', async () => {
   else note('warn', 'Capture', (shot && shot.error) || 'Could not take a screenshot. You can paste one with ' + MOD + 'V.');
   input.focus();
 });
+// Light or dark. The page switches itself at once (so the crossfade never waits); the main process applies the
+// choice to the other windows and the Mac's blur, and remembers it. The sun shows in dark mode, the moon in light.
+const themeBtn = document.getElementById('themebtn');
+const root = document.documentElement;
+const SUN = 'M12 7.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 0 1 0-9zM12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4';
+const MOON = 'M20 14.2A8 8 0 1 1 9.8 4a6.5 6.5 0 0 0 10.2 10.2z';
+function applyTheme(theme) {
+  root.dataset.theme = theme;
+  if (themeBtn.dataset.icon === theme) return; // the same icon again would restart its turn
+  themeBtn.dataset.icon = theme;
+  const label = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+  themeBtn.innerHTML = svg(theme === 'dark' ? SUN : MOON, 17);
+  themeBtn.setAttribute('aria-label', label); themeBtn.title = label;
+}
+themeBtn.hidden = !(bridge && bridge.setTheme);
+themeBtn.addEventListener('click', () => {
+  const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  const backdrop = () => getComputedStyle(root).getPropertyValue('--backdrop');
+  root.style.setProperty('--vt-from', backdrop());
+  const apply = () => { applyTheme(next); root.style.setProperty('--vt-to', backdrop()); bridge.setTheme(next); };
+  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(apply); else apply();
+  input.focus();
+});
+// The system's setting (until a choice is saved), and the main process confirming the choice.
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => applyTheme(e.matches ? 'dark' : 'light'));
+applyTheme(root.dataset.theme);
 sendBtn.addEventListener('click', () => { if (busy) return; const t = input.value.trim(); input.value = ''; submitText(t); input.focus(); });
 document.getElementById('newchat').addEventListener('click', () => { newChat(); input.focus(); });
 document.getElementById('closebtn').addEventListener('click', () => { if (bridge) bridge.hide(); });
@@ -1011,21 +1039,21 @@ input.addEventListener('keydown', e => {
     if (/^\/?new( chat)?$/i.test(typed)) { input.value = ''; newChat(); return; }
     // A screenshot alone is a valid message; an empty Enter acts on the highlighted row or the card.
     if (!typed && !images.length) { if (cardAct) cardAct(); else if (opts[sel]) opts[sel].run(); return; }
-    if (suggestOpen) closeSuggestions();
+    if (tipOpen) closePanel();
     input.value = ''; hint();
     submitText(typed);
   } else if (e.key === 'ArrowDown') {
     e.preventDefault();
-    if (opts.length) move(1); else if (!input.value && !busy) showSuggestions();
+    if (opts.length) move(1);
   } else if (e.key === 'ArrowUp') {
     e.preventDefault(); move(-1);
   }
 });
 
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if (histOpen) { closeSuggestions(); home(); } else if (bridge) bridge.hide(); }
+  if (e.key === 'Escape') { if (histOpen) { closePanel(); home(); } else if (bridge) bridge.hide(); }
   const mod = MAC ? e.metaKey : e.ctrlKey;
-  if (mod && e.key.toLowerCase() === 'h') { e.preventDefault(); histOpen ? closeSuggestions() : showHistory(); }
+  if (mod && e.key.toLowerCase() === 'h') { e.preventDefault(); histOpen ? closePanel() : showHistory(); }
   if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); newChat(); }
   // With an empty input, a digit picks the matching choice.
   if (pending && input.value === '' && /^[1-9]$/.test(e.key)) {
@@ -1062,10 +1090,10 @@ function enter() {
 
 // The desktop window follows the content: tell the main process how tall the palette is.
 if (bridge) new ResizeObserver(() => bridge.resize(Math.ceil(shell.getBoundingClientRect().height) + 2 * PAD)).observe(shell);
-if (bridge) bridge.onFocus(() => { enter(); input.focus(); input.select(); loadStatus(); home(); });
+if (bridge) bridge.onFocus(() => { enter(); input.focus(); input.select(); loadStatus(); tipAt = (tipAt + 1) % TIPS.length; home(); });
 // Room left on screen below the window: the results list scrolls inside it instead of running off the screen.
 if (bridge && bridge.onAvail) bridge.onAvail(h => {
-  document.documentElement.style.setProperty('--out-max', Math.max(160, h - (GLASS ? 54 : 56) - 36 - 2 * PAD) + 'px');
+  document.documentElement.style.setProperty('--out-max', Math.max(160, h - (GLASS ? 70 : 72) - 36 - 2 * PAD) + 'px');
   document.documentElement.style.setProperty('--chat-max', Math.max(300, h - 2 * PAD) + 'px');
 });
 if (MAC) {

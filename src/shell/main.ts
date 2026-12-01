@@ -25,7 +25,7 @@ const ACRYLIC = process.platform === 'win32' && Number(process.getSystemVersion(
 const GLASS = ((ACRYLIC && process.env.GLASS === '1') || (MAC && !DEMO && !SMOKE)) && process.env.NO_GLASS !== '1';
 const PAD = GLASS ? 0 : 16;
 const WIDTH = 560 + 2 * PAD;
-const MIN_HEIGHT = (GLASS ? 54 : 56) + 2 * PAD; // just the input bar (plus its hairline when there is no glass)
+const MIN_HEIGHT = (GLASS ? 70 : 72) + 2 * PAD; // just the input bar (plus its hairline when there is no glass)
 const MAX_HEIGHT = 700;
 const HOTKEYS = defaultHotkeys(process.platform, process.env.HOTKEY);
 const DEMO_HEIGHT = 600; // fixed while recording, so every captured frame is the same size
@@ -35,9 +35,9 @@ fs.mkdirSync(dataDir, { recursive: true });
 const ICONS = path.join(app.getAppPath(), 'assets', 'icons'); // made from kyro.svg and kyro-mark.svg
 const APP_ICON = path.join(ICONS, 'kyro.png');
 
-// ---- settings: only what the tray menu can change ----
+// ---- settings: what the tray menu, the connections screen and the theme button change ----
 const settingsFile = path.join(dataDir, 'settings.json');
-const settings: { autoCreate: boolean } = { autoCreate: true, ...readJson(settingsFile) };
+const settings: { autoCreate: boolean; theme?: 'light' | 'dark' } = { autoCreate: true, ...readJson(settingsFile) };
 function readJson(file: string): Record<string, unknown> {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -153,15 +153,23 @@ function setAutoCreate(on: boolean) {
 
 // The tray menu and the notification are small pages of our own, so they match the window.
 let popup: BrowserWindow | undefined;
+let popupKind: 'menu' | 'toast' | undefined;
 let popupTimer: NodeJS.Timeout | undefined;
+let menuClosedAt = 0;
 function showPopup(kind: 'menu' | 'toast', data: Record<string, string>) {
   closePopup();
   const size = kind === 'menu' ? { width: 266, height: 222 } : { width: 352, height: 92 };
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-  const at = kind === 'menu' ? screen.getCursorScreenPoint() : { x: display.x + display.width, y: display.y + display.height };
-  const x = Math.round(Math.max(display.x, Math.min(at.x - size.width, display.x + display.width - size.width)));
-  // Above the pointer where the tray is at the bottom, below it where it is at the top (a Mac).
-  const y = Math.round(at.y - size.height >= display.y ? Math.min(at.y - size.height, display.y + display.height - size.height) : at.y);
+  // On a Mac the menu drops from the menu-bar icon, like any menu-bar app's; elsewhere it opens at the pointer.
+  const icon = kind === 'menu' && MAC && tray ? tray.getBounds() : undefined;
+  const point = icon ? { x: icon.x, y: icon.y + icon.height } : screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(point).workArea;
+  const at = kind === 'menu' ? point : { x: display.x + display.width, y: display.y + display.height };
+  const clampX = (v: number) => Math.round(Math.max(display.x, Math.min(v, display.x + display.width - size.width)));
+  // The page has 8px of padding, so -8 lines the menu's edge up with the icon's.
+  const x = clampX(icon ? icon.x - 8 : at.x - size.width);
+  // Above the pointer where the tray is at the bottom, below it where it is at the top.
+  const y = Math.round(icon ? point.y : at.y - size.height >= display.y ? Math.min(at.y - size.height, display.y + display.height - size.height) : at.y);
+  popupKind = kind;
   popup = new BrowserWindow({
     ...size,
     x,
@@ -187,7 +195,16 @@ function closePopup() {
   clearTimeout(popupTimer);
   const old = popup;
   popup = undefined;
-  if (old && !old.isDestroyed()) old.destroy();
+  if (old && !old.isDestroyed()) {
+    if (popupKind === 'menu') menuClosedAt = Date.now();
+    old.destroy();
+  }
+}
+/** The tray menu: a click on the icon opens it, and a second click closes it again. */
+function toggleMenu() {
+  if (popup && popupKind === 'menu') return closePopup();
+  if (Date.now() - menuClosedAt < 300) return; // this same click already closed it, by taking the focus away
+  showPopup('menu', { hotkey: hotkeyLabel, auto: settings.autoCreate ? '1' : '0', mod: MAC ? '⌘' : 'Ctrl+' });
 }
 function onPopup(action: string) {
   closePopup();
@@ -204,9 +221,10 @@ function buildTray() {
   // and the @2x file is used on Retina screens. On Windows, the .ico holds sizes for each display scaling.
   tray = new Tray(nativeImage.createFromPath(path.join(ICONS, MAC ? 'trayTemplate.png' : 'tray.ico')));
   tray.setToolTip(`Kyro (${hotkeyLabel})`);
-  const menu = () => showPopup('menu', { hotkey: hotkeyLabel, auto: settings.autoCreate ? '1' : '0', mod: MAC ? '⌘' : 'Ctrl+' });
-  tray.on('click', toggleWindow);
-  tray.on('right-click', menu);
+  // Mac: clicking the menu-bar icon only opens the menu; "Open Kyro" in it opens the window.
+  // Windows: a left click opens the window and a right click opens the menu, as tray apps do there.
+  tray.on('click', MAC ? toggleMenu : toggleWindow);
+  tray.on('right-click', toggleMenu);
 }
 
 /**
@@ -272,6 +290,13 @@ function wireIpc() {
     win.setContentSize(WIDTH, Math.round(Math.max(MIN_HEIGHT, Math.min(height, max))));
   });
   ipcMain.handle('assistant:autocreate', (_e, on: unknown) => setAutoCreate(on === true));
+  // The theme button: every window (and the Mac's blur) follows nativeTheme, and the choice is kept for next time.
+  ipcMain.handle('assistant:theme', (_e, theme: unknown) => {
+    if (theme !== 'light' && theme !== 'dark') return;
+    nativeTheme.themeSource = settings.theme = theme;
+    log('theme', theme);
+    saveSettings();
+  });
   ipcMain.on('popup:action', (e, action: unknown) => {
     if (popup && e.sender === popup.webContents) onPopup(String(action));
   });
@@ -333,10 +358,10 @@ async function smokeTest() {
   out.idle = await sizes();
   await shot('1-idle');
 
-  await run('showSuggestions()');
+  await run('showTip()');
   await wait(900);
-  out.suggestions = await sizes();
-  await shot('2-suggestions');
+  out.tip = await sizes();
+  await shot('2-tip');
 
   await run('reset()');
   await submit('create a bug in WEB for login crash');
@@ -407,6 +432,7 @@ if (!app.requestSingleInstanceLock()) {
       Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: app.name, submenu: [{ role: 'quit' }] }, { role: 'editMenu' }]));
     }
     if (SMOKE) settings.autoCreate = false;
+    if (settings.theme === 'light' || settings.theme === 'dark') nativeTheme.themeSource = settings.theme; // the theme button's last choice
     if (process.env.SMOKE_THEME === 'light' || process.env.SMOKE_THEME === 'dark') nativeTheme.themeSource = process.env.SMOKE_THEME;
     try {
       core = await createApp(loadEnv(), { dataDir, root: app.getAppPath(), autoCreate: () => settings.autoCreate });
