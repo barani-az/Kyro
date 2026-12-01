@@ -114,7 +114,13 @@ export function createFakeRovo(): FakeRovo {
         if (key && !find(key)) return fail(`Issue ${key} does not exist or you do not have permission to see it.`);
         const words = jql.match(/text ~ "([^"]*)"/)?.[1]?.toLowerCase();
         const found = issues.filter((i) => (!key || i.key === key) && (!words || i.summary.toLowerCase().includes(words)) && (!/statusCategory != Done/.test(jql) || i.status !== 'Done'));
-        return ok({ issues: found.map((i) => ({ key: i.key, fields: { summary: i.summary, status: { name: i.status } } })) });
+        // The real search returns the fields asked for, including project and issue type.
+        const wanted = (a.fields ?? []) as string[];
+        const extra = (key: string) => ({
+          ...(wanted.includes('project') ? { project: { key: key.split('-')[0] } } : {}),
+          ...(wanted.includes('issuetype') ? { issuetype: { name: 'Task' } } : {}),
+        });
+        return ok({ issues: found.map((i) => ({ key: i.key, fields: { summary: i.summary, status: { name: i.status }, ...extra(i.key) } })) });
       }
       case 'listJiraIssueTransitions':
         return find(a.issueIdOrKey) ? ok({ transitions: TRANSITIONS }) : fail('Issue does not exist');
@@ -127,7 +133,8 @@ export function createFakeRovo(): FakeRovo {
       }
       case 'getJiraIssue': {
         const i = find(a.issueIdOrKey);
-        return i ? ok({ key: i.key, fields: { project: { key: i.key.split('-')[0] }, issuetype: { name: 'Task' } } }) : fail('Issue does not exist');
+        // As the real tool does (checked live): it does not return project or issue type, even when asked for them.
+        return i ? ok({ key: i.key, fields: {} }) : fail('Issue does not exist');
       }
       case 'editJiraIssue':
         return find(a.issueIdOrKey) ? ok({ key: a.issueIdOrKey }) : fail('Issue does not exist');

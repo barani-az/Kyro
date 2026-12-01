@@ -237,9 +237,12 @@ export class RovoJiraConnector implements Connector {
     let key = this.issueTypes.get(issue);
     if (!key) {
       const site = await this.ensureSite();
-      const res = await this.call('getJiraIssue', { cloudId: site.cloudId, issueIdOrKey: issue, fields: ['project', 'issuetype'] });
-      const project = res?.fields?.project?.key;
-      const type = res?.fields?.issuetype?.name;
+      // By search: the real getJiraIssue leaves out project and issue type, even when they are asked for.
+      if (!ISSUE_KEY.test(issue)) return [];
+      const res = await this.call('searchJiraIssuesUsingJql', { cloudId: site.cloudId, jql: `key = ${issue.toUpperCase()}`, maxResults: 1, fields: ['project', 'issuetype'] });
+      const found = (res?.issues ?? res?.values ?? [])[0];
+      const project = found?.fields?.project?.key;
+      const type = found?.fields?.issuetype?.name;
       if (!project || !type) return [];
       await this.getSchema({ project, issuetype: type }); // loads that type's fields
       key = `${project}/${type}`;
