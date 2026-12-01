@@ -69,12 +69,12 @@
   html.glass #shell { max-width: none; margin: 0; border-radius: 0; border: 0; box-shadow: none; }
 
   /* ---- Launcher ---- */
-  #bar { -webkit-app-region: drag; display: flex; align-items: center; gap: 12px; height: 54px; padding: 0 10px 0 18px; }
+  #bar { -webkit-app-region: drag; display: flex; align-items: center; gap: 14px; height: 70px; padding: 0 14px 0 22px; }
   .logo { display: block; flex: none; }
-  .prompt { width: 22px; height: 22px; }
+  .prompt { width: 24px; height: 24px; }
   #shell.busy .prompt { animation: pulse 1.4s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .35; } }
-  #input { -webkit-app-region: no-drag; flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: 400 16px/22px var(--sans); letter-spacing: -.01em; caret-color: var(--accent); }
+  #input { -webkit-app-region: no-drag; flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: 400 19px/26px var(--sans); letter-spacing: -.01em; caret-color: var(--accent); }
   #input::placeholder { color: var(--label); }
   .kbd { display: inline-grid; place-items: center; height: 22px; min-width: 22px; padding: 0 7px; border-radius: 7px; background: var(--chip); border: 1px solid var(--chip-edge); box-shadow: 0 0 0 .5px var(--hair); font: 500 11px/1 var(--mono); color: var(--body); flex: none; }
   .icon { -webkit-app-region: no-drag; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--label); cursor: pointer; flex: none; }
@@ -84,7 +84,7 @@
   #toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
   button:focus-visible, .opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-  #prog { position: absolute; left: 18px; right: 18px; top: 53px; height: 1px; overflow: hidden; opacity: 0; transition: opacity .15s; pointer-events: none; }
+  #prog { position: absolute; left: 22px; right: 22px; top: 69px; height: 1px; overflow: hidden; opacity: 0; transition: opacity .15s; pointer-events: none; }
   #prog::before { content: ''; position: absolute; top: 0; height: 100%; width: 26%; background: var(--accent); animation: slide 1.15s cubic-bezier(.4, 0, .2, 1) infinite; }
   #shell.busy #prog { opacity: 1; }
   @keyframes slide { from { left: -26%; } to { left: 100%; } }
@@ -217,7 +217,7 @@
   #shell.chat #out > :first-child { margin-top: auto; } /* a short conversation sits just above the message box */
   #shell.chat #out > * { flex: none; }
   #shell.chat #cmds { order: 2; flex: none; margin: 0 14px 8px; border: 1px solid var(--slip-edge); border-radius: 20px; background: var(--slip); box-shadow: var(--slip-shadow); }
-  #shell.chat #bar { order: 3; height: auto; min-height: 52px; flex: none; margin: 0 14px 8px; padding: 6px 8px 6px 20px; gap: 6px; border-radius: 26px; background: var(--box); border: 1px solid var(--box-edge); box-shadow: var(--box-ring); }
+  #shell.chat #bar { order: 3; height: auto; min-height: 52px; flex: none; margin: 0 14px 14px; padding: 6px 8px 6px 20px; gap: 6px; border-radius: 26px; background: var(--box); border: 1px solid var(--box-edge); box-shadow: var(--box-ring); }
   #shell.chat #bar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
   #shell.chat #bar .prompt, #shell.chat #kb, #shell.chat #toggle { display: none; }
   #shell.chat #input { font-size: 14.5px; line-height: 20px; letter-spacing: 0; }
@@ -250,7 +250,7 @@
   .auto { color: var(--live); }
   #shell.chat #foot { display: none; }
   #autohint { display: none; }
-  #shell.chat #autohint.on { display: block; order: 4; flex: none; margin: -2px 0 8px; text-align: center; font: 500 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--live); }
+  #shell.chat #autohint.on { display: block; order: 4; flex: none; margin: -6px 0 12px; text-align: center; font: 500 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--live); }
   #cmds .opt .k { flex: none; font: 500 11px/1 var(--mono); color: var(--label); }
   .draft { display: none; }
 
@@ -1065,7 +1065,7 @@ if (bridge) new ResizeObserver(() => bridge.resize(Math.ceil(shell.getBoundingCl
 if (bridge) bridge.onFocus(() => { enter(); input.focus(); input.select(); loadStatus(); home(); });
 // Room left on screen below the window: the results list scrolls inside it instead of running off the screen.
 if (bridge && bridge.onAvail) bridge.onAvail(h => {
-  document.documentElement.style.setProperty('--out-max', Math.max(160, h - (GLASS ? 54 : 56) - 36 - 2 * PAD) + 'px');
+  document.documentElement.style.setProperty('--out-max', Math.max(160, h - (GLASS ? 70 : 72) - 36 - 2 * PAD) + 'px');
   document.documentElement.style.setProperty('--chat-max', Math.max(300, h - 2 * PAD) + 'px');
 });
 if (MAC) {

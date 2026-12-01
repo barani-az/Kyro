@@ -25,7 +25,7 @@ const ACRYLIC = process.platform === 'win32' && Number(process.getSystemVersion(
 const GLASS = ((ACRYLIC && process.env.GLASS === '1') || (MAC && !DEMO && !SMOKE)) && process.env.NO_GLASS !== '1';
 const PAD = GLASS ? 0 : 16;
 const WIDTH = 560 + 2 * PAD;
-const MIN_HEIGHT = (GLASS ? 54 : 56) + 2 * PAD; // just the input bar (plus its hairline when there is no glass)
+const MIN_HEIGHT = (GLASS ? 70 : 72) + 2 * PAD; // just the input bar (plus its hairline when there is no glass)
 const MAX_HEIGHT = 700;
 const HOTKEYS = defaultHotkeys(process.platform, process.env.HOTKEY);
 const DEMO_HEIGHT = 600; // fixed while recording, so every captured frame is the same size
