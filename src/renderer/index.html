@@ -564,14 +564,16 @@ function problem(title, text) {
 // A labelled margin note: kind is ok, warn or bad.
 function note(kind, stamp, text) { return add(el('div', { class: 'note ' + kind }, el('span', { class: 'stamp', text: stamp }), el('span', { text }))); }
 
-// Start a new turn with a given sentence, as if it had been typed (used by the suggestion buttons).
+// A suggestion button: the same as typing its words, but Kyro notes the pick instead of it showing as your message.
 function follow(text) {
-  if (!busy) submitText(text);
+  if (!busy) submitText(text, true);
 }
+// Something you picked or confirmed, said by Kyro: "Chosen · Jira Cloud", "Confirmed · Create ticket".
+const picked = (stamp, text) => note('ok', stamp, text);
 
 // The commands listed when the message starts with "/". Add new ones here.
 const COMMANDS = [
-  { name: '/connect', text: 'Connect Jira or Microsoft 365', key: '↵', run: () => follow('/connect') },
+  { name: '/connect', text: 'Connect Jira or Microsoft 365', key: '↵', run: () => submitText('/connect') },
   { name: '/history', text: "Tickets you've made", key: MOD + 'H', run: () => showHistory() },
   { name: '/new', text: 'Start a new conversation', key: MOD + 'N', run: () => newChat() },
 ];
@@ -601,7 +603,8 @@ function runCmd(c) {
 }
 
 // Say something to the assistant. The conversation stays on screen; only the waiting prompt is replaced.
-function submitText(typed) {
+// Typed words show as your message; a suggestion you picked is noted by Kyro instead.
+function submitText(typed, pick = false) {
   closePanel();
   closeCmds();
   const sent = images;
@@ -612,7 +615,7 @@ function submitText(typed) {
   out.querySelectorAll('.preview .actions').forEach(a => a.remove());
   setImages([]);
   clearPrompt();
-  echo(text, sent[0]);
+  if (pick) picked('Chosen', text); else echo(text, sent[0]);
   lastSent = text;
   send(answering ? { type: 'answer', text } : { type: 'submit', text, ...(sent.length ? { images: sent } : {}) });
 }
@@ -650,7 +653,7 @@ function renderAssistant(m) {
       }
       input.focus();
     });
-    no.addEventListener('click', () => { row.remove(); echo("I'll describe it"); input.focus(); });
+    no.addEventListener('click', () => { row.remove(); picked('Chosen', "I'll describe it"); input.focus(); });
     box.append(row);
   }
   add(box);
@@ -694,7 +697,7 @@ function renderSignin(m) {
 }
 
 // Lets the tray start a command (e.g. Connect… runs /connect) as if it had been typed.
-window.runCommand = text => follow(text);
+window.runCommand = text => { if (!busy) submitText(text); };
 window.openHistory = () => showHistory();
 
 function renderDraft(m) {
@@ -708,7 +711,7 @@ function renderDraft(m) {
 }
 
 function answerWith(choice) {
-  echo(choice.label);
+  picked('Chosen', choice.label);
   clearPrompt();
   send({ type: 'answer', choiceId: choice.id });
 }
@@ -726,7 +729,7 @@ function renderConnect(q) {
     const connect = () => answerWith(c);
     // Signing out is the same two answers a user would give, one after the other.
     const signOut = async () => {
-      clearPrompt(); echo('Sign out of ' + c.label);
+      clearPrompt(); picked('Chosen', 'Sign out of ' + c.label);
       await send({ type: 'answer', choiceId: c.id });
       if (pending && pending.id === 'manage') { clearPrompt(); await send({ type: 'answer', choiceId: 'signout' }); }
     };
@@ -767,7 +770,7 @@ function renderQuestion(q) {
     return { el: row, run };
   });
   questionEl = el('div', { class: 'question' }, el('div', { class: 'q-text', text: q.text }), rows.length ? el('div', { class: 'opts' }, ...rows.map(r => r.el)) : null,
-    el('div', { class: 'or' }, rows.length ? 'Or type another' : 'Type your answer', q.field.startsWith('__') ? null : el('button', { class: 'btn quiet', type: 'button', text: 'Skip the rest', onclick: () => { add(el('div', { class: 'echo', text: 'Skip the remaining questions' })); clearQuestion(); send({ type: 'stop' }); } })));
+    el('div', { class: 'or' }, rows.length ? 'Or type another' : 'Type your answer', q.field.startsWith('__') ? null : el('button', { class: 'btn quiet', type: 'button', text: 'Skip the rest', onclick: () => { picked('Skipped', 'The remaining questions'); clearQuestion(); send({ type: 'stop' }); } })));
   add(questionEl);
   setOpts(rows);
 }
@@ -846,7 +849,7 @@ function renderCard(m) {
     // On a live site the first press only arms the button, so one stray click or Enter cannot create a real issue.
     const words = el('span', { text: btnText });
     const btn = el('button', { class: 'btn primary', type: 'button' }, words, el('span', { class: 'key', text: '↵' }));
-    const go = () => { clearPrompt(); echo('Create it'); send({ type: 'confirm' }); };
+    const go = () => { clearPrompt(); picked('Confirmed', btnText); send({ type: 'confirm' }); };
     const press = () => {
       if (busy) return; // already sending: a double-click must not send twice
       if (!live || btn.dataset.armed) return go();
