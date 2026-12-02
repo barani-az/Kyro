@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('api', {
   audit: () => ipcRenderer.invoke('assistant:audit'),
   hide: () => ipcRenderer.send('assistant:hide'),
   /** Take one screenshot of the screen the window is on. Only called after the user presses "Take a screenshot". */
-  capture: (): Promise<string | { error: string } | null> => ipcRenderer.invoke('assistant:capture'),
+  capture: (): Promise<string | { error: string } | { cancelled: true } | null> => ipcRenderer.invoke('assistant:capture'),
   resize: (height: number) => ipcRenderer.send('assistant:resize', height),
   /** The tickets-without-asking switch on the connections screen. Resolves with the new setting. */
   setAutoCreate: (on: boolean): Promise<boolean> => ipcRenderer.invoke('assistant:autocreate', on),
