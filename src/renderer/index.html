@@ -665,6 +665,7 @@ function renderAssistant(m) {
       const shot = await bridge.capture().catch(() => null);
       const img = typeof shot === 'string' ? shot : null;
       setBusy(false);
+      if (shot && shot.cancelled) { yes.disabled = false; no.disabled = false; input.focus(); return; }
       if (img) {
         row.remove();
         setImages([img]);
@@ -1059,6 +1060,7 @@ shotBtn.addEventListener('click', async () => {
   setBusy(true);
   const shot = await bridge.capture().catch(() => null);
   setBusy(false);
+  if (shot && shot.cancelled) { input.focus(); return; }
   if (typeof shot === 'string') {
     setImages([shot]);
     add(el('div', { class: 'meta', text: 'Screenshot added. Check it: it goes to Gemini only when you press Enter. Remove it with the x.' }));

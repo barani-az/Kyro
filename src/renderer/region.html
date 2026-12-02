@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>Kyro</title>
+<style>
+  /* Choosing part of the screen: the picture, frozen, with the chosen area left bright. */
+  @font-face { font-family: 'Inter'; font-weight: 500; src: url('fonts/inter-latin-500-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'IBM Plex Mono'; font-weight: 500; src: url('fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2'); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; cursor: crosshair; user-select: none; }
+  #pic { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+  #dim { position: fixed; inset: 0; background: rgba(20, 18, 15, .38); pointer-events: none; }
+  #box { position: fixed; display: none; border: 1.5px solid #fff; border-radius: 2px; pointer-events: none; box-shadow: 0 0 0 100vmax rgba(20, 18, 15, .5), 0 0 0 1px rgba(0, 0, 0, .35); }
+  #size { position: absolute; left: 0; top: calc(100% + 8px); padding: 5px 9px; border-radius: 8px; background: rgba(27, 26, 23, .88); color: #fbf9f4; font: 500 11px/1 'IBM Plex Mono', monospace; letter-spacing: .06em; white-space: nowrap; }
+  #hint { position: fixed; left: 50%; top: 28px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 11px 18px; border-radius: 22px; background: rgba(252, 250, 246, .92); color: #1b1a17; font: 500 13.5px/1 Inter, 'Segoe UI', system-ui, sans-serif; box-shadow: 0 10px 30px rgba(0, 0, 0, .3); pointer-events: none; transition: opacity .15s; }
+  #hint b { font: 500 11px/1 'IBM Plex Mono', monospace; letter-spacing: .06em; padding: 4px 7px; border-radius: 6px; background: rgba(27, 26, 23, .08); }
+  #hint span { color: #4f4b42; }
+  body.dragging #hint { opacity: 0; }
+</style>
+</head>
+<body>
+<img id="pic" alt="" draggable="false">
+<div id="dim"></div>
+<div id="box"><div id="size"></div></div>
+<div id="hint">Drag over the part to attach <span>·</span> <b>Enter</b> whole screen <span>·</span> <b>Esc</b> cancel</div>
+<script>
+  const pic = document.getElementById('pic');
+  const dim = document.getElementById('dim');
+  const box = document.getElementById('box');
+  const size = document.getElementById('size');
+  let from = null;
+  let area = null;
+  const finish = choice => { window.region.done(choice); };
+
+  window.region.onImage(url => { pic.src = url; });
+
+  // The rectangle between where the drag began and where the pointer is, in any direction.
+  const between = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
+  function draw(r) {
+    dim.style.display = 'none';
+    box.style.cssText = 'display:block;left:' + r.x + 'px;top:' + r.y + 'px;width:' + r.w + 'px;height:' + r.h + 'px';
+    size.textContent = Math.round(r.w) + ' × ' + Math.round(r.h);
+    // Keep the size label on screen when the area reaches the bottom.
+    size.style.top = r.y + r.h + 44 > innerHeight ? 'auto' : '';
+    size.style.bottom = r.y + r.h + 44 > innerHeight ? 'calc(100% + 8px)' : '';
+  }
+  function clear() { from = null; area = null; box.style.display = 'none'; dim.style.display = ''; document.body.classList.remove('dragging'); }
+
+  addEventListener('mousedown', e => {
+    if (e.button !== 0) { finish(null); return; } // a right click cancels
+    from = { x: e.clientX, y: e.clientY };
+    area = null;
+    document.body.classList.add('dragging');
+  });
+  addEventListener('mousemove', e => {
+    if (!from) return;
+    area = between(from, { x: e.clientX, y: e.clientY });
+    draw(area);
+  });
+  addEventListener('mouseup', e => {
+    if (!from || e.button !== 0) return;
+    const r = between(from, { x: e.clientX, y: e.clientY });
+    // A click or a sliver is not a choice: stay and let them try again.
+    if (r.w < 8 || r.h < 8) { clear(); return; }
+    finish({ ...r, vw: innerWidth, vh: innerHeight });
+  });
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape') finish(null);
+    else if (e.key === 'Enter') finish({ whole: true });
+  });
+  addEventListener('contextmenu', e => e.preventDefault());
+</script>
+</body>
+</html>

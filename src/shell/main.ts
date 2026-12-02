@@ -7,6 +7,7 @@ import { createApp, type App } from '../server/app.js';
 import { recordDemo } from './demo.js';
 import { parseEnv } from './env.js';
 import { defaultHotkeys, hotkeyLabel as labelOf, registerHotkey } from './hotkey.js';
+import { cropRect } from './region.js';
 
 /**
  * Tray app: a global hotkey opens a small chat window; typing a request creates the ticket
@@ -232,7 +233,67 @@ function buildTray() {
  * "Take a screenshot" button calls this, after the assistant has asked and the user has said yes.
  * Nothing is written to disk; the image lives in memory until it is sent or discarded.
  */
-async function captureScreen(): Promise<string | { error: string } | null> {
+/**
+ * Show the frozen screenshot full screen and let the user drag over the part to attach. Resolves with
+ * that part, the whole picture (Enter), or 'cancelled' (Esc, a right click, or the window closing).
+ * The full picture stays in memory here; only the chosen part is returned.
+ */
+function chooseArea(display: Electron.Display, full: Electron.NativeImage): Promise<Electron.NativeImage | 'cancelled'> {
+  return new Promise((resolve) => {
+    const picker = new BrowserWindow({
+      x: display.bounds.x,
+      y: display.bounds.y,
+      width: display.bounds.width,
+      height: display.bounds.height,
+      frame: false,
+      backgroundColor: '#000000',
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      hasShadow: false,
+      show: false,
+      webPreferences: { preload: path.join(__dirname, 'region.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    });
+    picker.setAlwaysOnTop(true, 'screen-saver');
+    if (MAC) picker.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    picker.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    picker.webContents.on('will-navigate', (e) => e.preventDefault());
+
+    let settled = false;
+    const settle = (result: Electron.NativeImage | 'cancelled') => {
+      if (settled) return;
+      settled = true;
+      ipcMain.removeListener('region:done', onDone);
+      if (!picker.isDestroyed()) picker.destroy();
+      resolve(result);
+    };
+    const onDone = (e: Electron.IpcMainEvent, choice: unknown) => {
+      if (e.sender !== picker.webContents) return;
+      const c = choice as { whole?: boolean; x?: number; y?: number; w?: number; h?: number; vw?: number; vh?: number } | null;
+      if (c && c.whole === true) return settle(full);
+      if (!c || typeof c !== 'object') return settle('cancelled');
+      const crop = cropRect({ x: Number(c.x), y: Number(c.y), w: Number(c.w), h: Number(c.h) }, { width: Number(c.vw), height: Number(c.vh) }, full.getSize());
+      if (!crop) return settle('cancelled');
+      log('window', `screenshot area chosen: ${crop.width}x${crop.height}`);
+      settle(full.crop(crop));
+    };
+    ipcMain.on('region:done', onDone);
+    picker.on('closed', () => settle('cancelled'));
+    picker.webContents.once('did-finish-load', () => {
+      // A light copy to draw; the full-quality picture never leaves this process.
+      picker.webContents.send('region:image', `data:image/jpeg;base64,${full.toJPEG(85).toString('base64')}`);
+      picker.show();
+      picker.focus();
+    });
+    void picker.loadFile(path.join(__dirname, 'renderer', 'region.html'));
+  });
+}
+
+async function captureScreen(): Promise<string | { error: string } | { cancelled: true } | null> {
   if (!win) return null;
   if (MAC && systemPreferences.getMediaAccessStatus('screen') !== 'granted') {
     // Asking once makes macOS list the app (and prompt the first time); the permission applies after a restart.
@@ -256,7 +317,9 @@ async function captureScreen(): Promise<string | { error: string } | null> {
     });
     const src = sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
     if (!src) return null;
-    const img = src.thumbnail.getSize().width > 1600 ? src.thumbnail.resize({ width: 1600, quality: 'good' }) : src.thumbnail;
+    const chosen = await chooseArea(display, src.thumbnail);
+    if (chosen === 'cancelled') return { cancelled: true };
+    const img = chosen.getSize().width > 1600 ? chosen.resize({ width: 1600, quality: 'good' }) : chosen;
     return `data:image/jpeg;base64,${img.toJPEG(80).toString('base64')}`;
   } catch {
     return null;
