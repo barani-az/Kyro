@@ -67,6 +67,10 @@ describe('/connect', () => {
     await session.handle({ type: 'submit', text: '/connect' });
     expect(await session.handle({ type: 'answer', text: 'hey' })).toContainEqual({ type: 'assistant', text: 'Hi. Tell me what you need: a problem, a task or a question.' });
     expect(await session.handle({ type: 'answer', text: 'hey' })).toContainEqual({ type: 'assistant', text: 'Hi. Tell me what you need: a problem, a task or a question.' });
+    // A later step of the menu (which Microsoft account) lets go the same way.
+    await session.handle({ type: 'submit', text: '/connect' });
+    expect(questionOf(await session.handle({ type: 'answer', choiceId: 'm365' }))).toBeDefined();
+    expect(await session.handle({ type: 'answer', text: 'hey' })).toContainEqual({ type: 'assistant', text: 'Hi. Tell me what you need: a problem, a task or a question.' });
   });
 
   it('asks to /connect when a ticket is wanted but no Jira is connected', async () => {
