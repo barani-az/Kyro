@@ -62,6 +62,13 @@ describe('/connect', () => {
     expect(llm.calls).toHaveLength(0);
   });
 
+  it('leaves the menu when you type a new request instead of picking a tool', async () => {
+    const session = new Session({ connections: [], audit: audit(), connect: fakeHooks().hooks });
+    await session.handle({ type: 'submit', text: '/connect' });
+    expect(await session.handle({ type: 'answer', text: 'hey' })).toContainEqual({ type: 'assistant', text: 'Hi. Tell me what you need: a problem, a task or a question.' });
+    expect(await session.handle({ type: 'answer', text: 'hey' })).toContainEqual({ type: 'assistant', text: 'Hi. Tell me what you need: a problem, a task or a question.' });
+  });
+
   it('asks to /connect when a ticket is wanted but no Jira is connected', async () => {
     const session = new Session({ connections: [], audit: audit(), connect: fakeHooks().hooks });
     expect(await session.handle({ type: 'submit', text: 'create a bug for the login page crashing' })).toEqual([

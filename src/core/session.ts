@@ -614,6 +614,11 @@ export class Session {
     if (s.kind === 'connect') {
       const m = matchAnswer(msg.text ?? '', s.choices);
       const chosen = s.choices.find((c) => c.id === msg.choiceId) ?? (m.kind === 'one' ? m.matches[0] : undefined);
+      // Typing something that names no option leaves the menu: it is a new request.
+      if (!chosen && msg.text && m.kind === 'none') {
+        this.state = { kind: 'idle' };
+        return this.submit(msg.text);
+      }
       if (!chosen) return [{ type: 'info', text: 'Please pick one of the listed options.' }];
       return this.onConnectChoice(s, chosen.id);
     }
