@@ -4,11 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { UiToCore } from '../core/session.js';
 import { createApp } from './app.js';
+import { refusal } from './guard.js';
 
 /** Browser version of the chat window, for development without Electron. */
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const port = Number(process.env.PORT ?? 4000);
-const autoCreate = process.env.AUTO_CREATE !== '0';
+const autoCreate = process.env.AUTO_CREATE === '1'; // off unless asked for
 const app = await createApp(process.env, {
   dataDir: path.join(root, 'data'),
   root,
@@ -20,14 +21,22 @@ const json = (res: http.ServerResponse, status: number, body: unknown) => {
   res.end(JSON.stringify(body));
 };
 
+// Room for a few screenshots, and no more.
+const MAX_BODY = 15 * 1024 * 1024;
 const readBody = async (req: http.IncomingMessage) => {
   let raw = '';
-  for await (const chunk of req) raw += chunk;
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > MAX_BODY) throw new Error('Request too large.');
+  }
   return raw ? JSON.parse(raw) : {};
 };
+const MESSAGES = new Set(['submit', 'answer', 'stop', 'confirm', 'cancel', 'fallback', 'new', 'wait']);
 
 const server = http.createServer(async (req, res) => {
   try {
+    const why = refusal(req, port);
+    if (why) return json(res, 403, { error: why });
     const url = new URL(req.url ?? '/', 'http://local');
     if (req.method === 'GET' && url.pathname === '/') {
       res.writeHead(200, { 'content-type': 'text/html' });
@@ -42,7 +51,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/connections') return json(res, 200, await app.describe());
     if (req.method === 'GET' && url.pathname === '/api/audit') return json(res, 200, app.audit.list());
     if (req.method === 'POST' && url.pathname === '/api/message') {
-      return json(res, 200, await app.session.handle((await readBody(req)) as UiToCore));
+      const msg = (await readBody(req)) as UiToCore;
+      if (!msg || !MESSAGES.has(msg.type)) return json(res, 400, { error: 'Unknown message.' });
+      return json(res, 200, await app.session.handle(msg));
     }
     json(res, 404, { error: 'Not found' });
   } catch (e) {

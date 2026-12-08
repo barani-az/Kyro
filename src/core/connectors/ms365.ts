@@ -304,7 +304,7 @@ export class Ms365Connector implements Connector {
         // A typed address is always a valid recipient; names need the work directory.
         const typed = EMAIL.test(q) ? [{ id: q, label: q }] : [];
         if (!this.opts.work) return typed;
-        const r = await this.call('list-relevant-people', { ...(q && !typed.length ? { search: `"${q}"` } : {}), top: 8 });
+        const r = await this.call('list-relevant-people', { ...(q && !typed.length ? { search: `"${q.replace(/"/g, '')}"` } : {}), top: 8 });
         const people = ((r?.value ?? []) as any[])
           .map((p) => ({ address: p.scoredEmailAddresses?.[0]?.address as string | undefined, name: p.displayName as string }))
           .filter((p): p is { address: string; name: string } => Boolean(p.address))

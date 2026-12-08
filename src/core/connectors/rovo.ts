@@ -432,7 +432,8 @@ export class RovoJiraConnector implements Connector {
    */
   async attach(issueKey: string, file: SourceFile, bytes: Buffer): Promise<void> {
     const site = await this.ensureSite();
-    const name = file.name.replace(/[\\/]/g, '_');
+    // The name goes into the upload command that is read back below, so quotes and line breaks are removed too.
+    const name = file.name.replace(/[\\/'"\r\n]/g, '_');
     // The path only names the file in the command; nothing is read from it.
     const prep = await this.call('uploadAttachmentToJiraIssue', { cloudId: site.cloudId, issueIdOrKey: issueKey, filePath: `/attachments/${name}` });
     const command = String(prep?.uploadCommand ?? '');

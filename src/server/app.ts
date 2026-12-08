@@ -9,7 +9,7 @@ import { configureLog, log } from '../core/log.js';
 import { Session } from '../core/session.js';
 import { connectMs365, followMs365Log } from '../mcp/ms365Server.js';
 import { createConnect } from './connect.js';
-import { connectRemoteMcp } from '../mcp/remote.js';
+import { connectRemoteMcp, type TokenCipher } from '../mcp/remote.js';
 
 export interface AppOptions {
   /** Where sign-in, audit and other local data live. */
@@ -18,6 +18,8 @@ export interface AppOptions {
   root?: string;
   /** Create complete drafts without the confirm click. Read on every request. */
   autoCreate?: () => boolean;
+  /** Encrypts the saved Jira sign-in (the desktop app passes the operating system's). */
+  cipher?: TokenCipher;
 }
 
 export type App = Awaited<ReturnType<typeof createApp>>;
@@ -34,7 +36,7 @@ export async function createApp(env: NodeJS.ProcessEnv, opts: AppOptions) {
 
   /** Connect to Atlassian Rovo. Interactive opens the browser; otherwise a saved sign-in is required. */
   async function connectRovo(interactive: boolean, extra: { onUrl?: (url: string) => void; signal?: AbortSignal } = {}): Promise<Connection> {
-    const client = await connectRemoteMcp({ url: ROVO_URL, storeFile: rovoStore, interactive, ...extra });
+    const client = await connectRemoteMcp({ url: ROVO_URL, storeFile: rovoStore, interactive, cipher: opts.cipher, ...extra });
     return {
       id: 'rovo',
       name: 'Atlassian Rovo (live)',

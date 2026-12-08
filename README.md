@@ -204,6 +204,12 @@ On a ticket draft, press **Suggest assignee** or ask "who should take this?". Ky
 
 It starts with made-up records from `config/assignment.sample.json`, and says so on screen. To use your own, copy that file to `data/assignment.json`, edit it, remove `"sample": true` and restart. Ticket counts come from the file, not from Jira.
 
+### Security notes
+
+- "Create tickets without asking" is off unless you turn it on. Anything drafted from an email or chat always shows a card.
+- The desktop app encrypts the Jira sign-in (`data/rovo-oauth.json`). Developer scripts and `npm run web` can't read an encrypted file; delete it to sign in from them.
+- `npm run web` accepts requests only from its own page. `LLM_BASE_URL` must be https unless the model runs on this machine.
+
 ## Development
 
 ```bash

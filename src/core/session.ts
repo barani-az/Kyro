@@ -181,6 +181,8 @@ export interface SessionDeps {
   assignment?: AssignmentData;
 }
 
+/** A subject or sender as the model sees it: one short line that can't open or close a quoted block. */
+const oneLine = (s: unknown) => String(s ?? '').replace(/<<<|>>>/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
 const pad = (n: number) => String(n).padStart(2, '0');
 /** The action an understanding is for ("task", "status", …), if it is one. */
 const a0 = (u: Understanding) => u.fields.action?.value;
@@ -265,7 +267,7 @@ export class Session {
     const d = new Date();
     const src = this.lastSource;
     // The sender's address too, so "invite them" or "email them" has a recipient without asking.
-    const sender = src?.fromAddress && src.fromAddress !== src.from ? `${src.from} <${src.fromAddress}>` : src?.from;
+    const sender = src?.fromAddress && src.fromAddress !== src.from ? `${oneLine(src.from)} <${oneLine(src.fromAddress)}>` : oneLine(src?.from);
     return {
       today: d.toISOString().slice(0, 10),
       now: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}, ${d.toLocaleDateString('en-US', { weekday: 'long' })}`,
@@ -275,7 +277,7 @@ export class Session {
       actions: this.m365Actions(),
       jiraActions: [...new Set(this.deps.connections.filter((c) => c.connector.manifest.type !== 'ms365').flatMap((c) => c.connector.actions?.() ?? []))],
       issues: await this.openIssues(),
-      source: src ? `the ${src.kind} "${src.title}" from ${sender}` : undefined,
+      source: src ? `the ${src.kind} "${oneLine(src.title)}" from ${sender}` : undefined,
     };
   }
 
@@ -291,8 +293,21 @@ export class Session {
     return advice;
   }
 
+  private queue: Promise<unknown> = Promise.resolve();
+
+  /**
+   * One message at a time, so a "confirm" never acts on a draft that another message is still changing.
+   * A sign-in's "wait" stays open for minutes, so it and "cancel" go straight in.
+   */
+  handle(msg: UiToCore): Promise<CoreToUi[]> {
+    if (msg.type === 'wait' || msg.type === 'cancel') return this.process(msg);
+    const run = this.queue.then(() => this.process(msg));
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
   /** Every message from the window and every reply, in the log. */
-  async handle(msg: UiToCore): Promise<CoreToUi[]> {
+  private async process(msg: UiToCore): Promise<CoreToUi[]> {
     const t0 = Date.now();
     log('session', `← ${describeIn(msg)}`);
     const out = await this.dispatch(msg);
@@ -324,6 +339,9 @@ export class Session {
         case 'new':
           this.state = { kind: 'idle' };
           this.history = [];
+          this.lastSource = undefined; // a new chat knows nothing of the last email
+          this.lookedAt = undefined;
+          this.suggested = undefined;
           this.conversational = false;
           return [];
       }
@@ -512,7 +530,7 @@ export class Session {
     if (content.kind === 'email' && acts.includes('reply')) choices.push({ id: 'reply', label: 'Reply' });
     if (content.kind === 'chat' && acts.includes('chat')) choices.push({ id: 'chat', label: 'Reply in the chat' });
     this.state = { kind: 'opened', request, conn, content, candidates: choices };
-    this.history.push({ role: 'assistant', text: `Showed the ${content.kind} "${content.title}" from ${content.from}.` });
+    this.history.push({ role: 'assistant', text: `Showed the ${content.kind} "${oneLine(content.title)}" from ${oneLine(content.from)}.` });
     const head = content.kind === 'email' ? `From: ${content.fromAddress && content.fromAddress !== content.from ? `${content.from} <${content.fromAddress}>` : content.from}\nSubject: ${content.title}` : `Chat: ${content.title}`;
     // An email reads from the top; a chat transcript's latest messages are at the end.
     const MAX = 1000;
@@ -535,8 +553,9 @@ export class Session {
     // What they asked ("…and assign it to me") goes along, not just "draft a ticket".
     const advice = await this.consult(`Draft a ticket from this ${kind}. What the user asked: ${request}`, undefined, undefined, content);
     let proposal: TicketProposal;
+    // Text from an email or chat is other people's: it is never created without the user's yes.
+    this.conversational = true;
     if (advice?.intent === 'ticket' && advice.ticket) {
-      this.conversational = true;
       out.push({ type: 'assistant', text: advice.reply, reasoning: advice.reasoning, suggestions: advice.suggestions });
       proposal = advice.ticket;
     } else {
@@ -1199,7 +1218,7 @@ function describeOut(m: CoreToUi): string {
     case 'result':
       return `result ${m.ok ? 'OK' : 'FAILED'}: ${m.stamp ? `${m.stamp} ` : ''}${clip(m.text)}${m.url ? ` ${m.url}` : ''}`;
     case 'signin':
-      return `sign-in to ${m.service} by ${m.how}${m.code ? ` (code ${m.code})` : ''}${m.url ? ` at ${m.url}` : ''}`;
+      return `sign-in to ${m.service} by ${m.how}${m.url ? ` at ${m.url}` : ''}`;
     case 'error':
       return `error: ${m.message}`;
   }

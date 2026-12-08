@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
@@ -17,27 +18,59 @@ interface Stored {
   codeVerifier?: string;
 }
 
+/** The operating system's encryption (Electron's safeStorage in the app). */
+export interface TokenCipher {
+  encrypt(plain: string): Buffer;
+  decrypt(data: Buffer): string;
+}
+
 /**
- * OAuth state for one remote MCP server, kept in a local JSON file (git-ignored).
- * Demo-grade: the plan moves tokens into the Windows credential store. Never log this file.
+ * OAuth state for one remote MCP server, kept in a local file (git-ignored). With a cipher, which the
+ * desktop app gives, it is encrypted for this user of this machine; without one (developer scripts) it is
+ * plain JSON, and such a script can neither read nor overwrite an encrypted file. Never log this file.
  */
 export class FileOAuthProvider implements OAuthClientProvider {
   constructor(
     private file: string,
     private redirect: string,
     private onRedirect: (url: URL) => void,
+    private cipher?: TokenCipher,
   ) {}
 
-  private read(): Stored {
+  /** The value this sign-in sends and expects back, so a code from anywhere else is ignored. */
+  expectedState?: string;
+  state() {
+    return (this.expectedState = randomBytes(16).toString('hex'));
+  }
+
+  private file_(): (Stored & { enc?: string }) | undefined {
     try {
-      return JSON.parse(fs.readFileSync(this.file, 'utf8')) as Stored;
+      return JSON.parse(fs.readFileSync(this.file, 'utf8'));
     } catch {
-      return {};
+      return undefined;
     }
   }
-  private write(patch: Partial<Stored>) {
+  private read(): Stored {
+    const found = this.file_();
+    if (!found) return {};
+    if (typeof found.enc !== 'string') {
+      if (this.cipher) this.save(found); // a plain file from an older version
+      return found;
+    }
+    try {
+      return this.cipher ? (JSON.parse(this.cipher.decrypt(Buffer.from(found.enc, 'base64'))) as Stored) : {};
+    } catch {
+      return {}; // another user's or machine's file: sign in again
+    }
+  }
+  private save(data: Stored) {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    fs.writeFileSync(this.file, JSON.stringify({ ...this.read(), ...patch }));
+    const text = JSON.stringify(data);
+    fs.writeFileSync(this.file, this.cipher ? JSON.stringify({ enc: this.cipher.encrypt(text).toString('base64') }) : text, { mode: 0o600 });
+  }
+  private write(patch: Partial<Stored>) {
+    if (!this.cipher && this.file_()?.enc) throw new Error(`The saved sign-in is encrypted by the app. Sign in from the app, or delete ${this.file}.`);
+    this.save({ ...this.read(), ...patch });
   }
 
   get redirectUrl() {
@@ -83,8 +116,23 @@ export class FileOAuthProvider implements OAuthClientProvider {
   }
 }
 
+/** The code from the callback, only if it carries the state this sign-in sent. */
+export function codeFromCallback(url: URL, state: string | undefined): string | undefined {
+  return state && url.searchParams.get('state') === state ? (url.searchParams.get('code') ?? undefined) : undefined;
+}
+
+/** Only web pages are opened: an address from a server must not start a program or open a file. */
+export function isSafeToOpen(address: string): boolean {
+  try {
+    const url = new URL(address);
+    return url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname));
+  } catch {
+    return false;
+  }
+}
+
 /** Loopback listener that receives the OAuth redirect (http://127.0.0.1:<port>/callback). */
-function listenForCode(port: number): Promise<{ code: Promise<string>; close: () => void; abort: (e: Error) => void }> {
+function listenForCode(port: number, state: () => string | undefined): Promise<{ code: Promise<string>; close: () => void; abort: (e: Error) => void }> {
   return new Promise((resolve, reject) => {
     let deliver!: (code: string) => void;
     let fail!: (e: Error) => void;
@@ -99,7 +147,12 @@ function listenForCode(port: number): Promise<{ code: Promise<string>; close: ()
         res.writeHead(404).end();
         return;
       }
-      const c = url.searchParams.get('code');
+      // A request without our state is not from this sign-in: refuse it and keep waiting.
+      if (!state() || url.searchParams.get('state') !== state()) {
+        res.writeHead(400).end();
+        return;
+      }
+      const c = codeFromCallback(url, state());
       const err = url.searchParams.get('error');
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end(c ? '<p>Signed in. You can close this tab and return to the terminal.</p>' : '<p>Sign-in failed. You can close this tab.</p>');
@@ -122,6 +175,7 @@ function listenForCode(port: number): Promise<{ code: Promise<string>; close: ()
 }
 
 function openInBrowser(url: string) {
+  if (!isSafeToOpen(url)) return;
   if (process.platform === 'win32') spawn('rundll32', ['url.dll,FileProtocolHandler', url], { detached: true, stdio: 'ignore' }).unref();
   else spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
 }
@@ -138,6 +192,8 @@ export interface RemoteOptions {
   onUrl?: (url: string) => void;
   /** Aborting stops waiting for the sign-in and frees the callback port. */
   signal?: AbortSignal;
+  /** Encrypts the saved sign-in. */
+  cipher?: TokenCipher;
 }
 
 /**
@@ -148,20 +204,22 @@ export async function connectRemoteMcp(opts: RemoteOptions): Promise<Client> {
   const log = opts.log ?? (() => undefined);
   const port = opts.callbackPort ?? 8976;
   const interactive = opts.interactive !== false;
+  let provider: FileOAuthProvider | undefined;
   const listener = interactive
-    ? await listenForCode(port)
+    ? await listenForCode(port, () => provider?.expectedState)
     : { code: Promise.reject(new Error('not interactive')), close: () => undefined, abort: () => undefined };
   listener.code.catch(() => undefined);
   opts.signal?.addEventListener('abort', () => listener.abort(new Error('Sign-in cancelled.')), { once: true });
-  const provider = new FileOAuthProvider(opts.storeFile, `http://127.0.0.1:${port}/callback`, (url) => {
-    if (!interactive) return;
+  const signIn = new FileOAuthProvider(opts.storeFile, `http://127.0.0.1:${port}/callback`, (url) => {
+    if (!interactive || !isSafeToOpen(url.toString())) return;
     log(`Opening your browser to sign in. If nothing opens, visit:\n${url.toString()}`);
     opts.onUrl?.(url.toString());
     openInBrowser(url.toString());
-  });
+  }, opts.cipher);
+  provider = signIn;
   const make = () => ({
     client: new Client({ name: 'assistant', version: '0.0.1' }),
-    transport: new StreamableHTTPClientTransport(new URL(opts.url), { authProvider: provider }),
+    transport: new StreamableHTTPClientTransport(new URL(opts.url), { authProvider: signIn }),
   });
 
   try {
