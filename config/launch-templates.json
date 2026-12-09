@@ -1,0 +1,10 @@
+{
+  "docs": {
+    "subject": "Your tracking documents ({ticket})",
+    "body": "Hi {client},\n\nAs part of your launch, please find your tracking documents attached.\n\n{codes}\n\nIf anything is unclear, reply to this email and we will help.\n\nBest regards,\n{sender}"
+  },
+  "data": {
+    "subject": "Test order details for your launch ({ticket})",
+    "body": "Hi {client},\n\nThank you for confirming your implementation. To place a test order, please reply with:\n\n- Shipping address\n- Coupon code\n- Cancellation rules\n- Testing guidelines\n- A time window for the test order\n\nBest regards,\n{sender}"
+  }
+}
