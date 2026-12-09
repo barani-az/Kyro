@@ -50,7 +50,7 @@ describe('changing existing issues', () => {
     expect(card.card.warnings).toContain('Not set, there is no field for: Team (Platform)');
     // A change keeps the draft, and the model is told which fields the ticket has.
     card = cardOf(await s.handle({ type: 'submit', text: 'make it due the 3rd instead' }));
-    expect(calls[1].user).toContain('Fields this ticket can have: Priority (High, Medium, Low), Due date, Start date, Story point estimate, Flagged (Impediment)');
+    expect(calls[1].user).toContain('Fields this ticket can have: Labels, Priority (High, Medium, Low), Due date, Start date, Story point estimate, Flagged (Impediment)');
     expect(rows()['Due date']).toBe('2026-12-03');
     await s.handle({ type: 'confirm' });
     const create = fake.calls.filter((c) => c.name === 'createJiraIssue').at(-1)!;

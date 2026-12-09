@@ -30,6 +30,7 @@ function fieldsFor(project: string, typeId: string) {
     { fieldId: 'summary', name: 'Summary', required: true, schema: { type: 'string' } },
     { fieldId: 'description', name: 'Description', required: false, schema: { type: 'string' } },
     { fieldId: 'assignee', name: 'Assignee', required: false, schema: { type: 'user' } },
+    { fieldId: 'labels', name: 'Labels', required: false, schema: { type: 'array', items: 'string' } },
     { fieldId: 'reporter', name: 'Reporter', required: true, schema: { type: 'user' } },
     { fieldId: 'project', name: 'Project', required: true, schema: { type: 'project' } },
     { fieldId: 'issuetype', name: 'Issue type', required: true, schema: { type: 'issuetype' } },

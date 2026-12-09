@@ -210,6 +210,20 @@ It starts with made-up records from `config/assignment.sample.json`, and says so
 - The desktop app encrypts the Jira sign-in (`data/rovo-oauth.json`). Developer scripts and `npm run web` can't read an encrypted file; delete it to sign in from them.
 - `npm run web` accepts requests only from its own page. `LLM_BASE_URL` must be https unless the model runs on this machine.
 
+### Client launch (/automate)
+
+Type `/automate` and choose **Client launch**. Kyro lists your open launches with each one's next step, or starts a new one from a welcome email:
+
+1. **Start:** pick the welcome email. Kyro drafts a ticket with the client's details (contact, email address, MID, project board, specialist) and the `kyro-launch` label.
+2. **Send tracking docs:** the latest ticket comment's text and the ticket's files go to the client.
+3. **Request test data:** the template email goes to the client.
+4. **Log the client's reply:** pick their email; it becomes a ticket comment that notifies the assignee.
+5. **Close:** moves the ticket to Done.
+
+Every email and change shows a card first. Progress is kept as labels on the ticket. You can also type `send the tracking docs for KAN-50`, `request test data for KAN-50` or `log the reply for KAN-50`.
+
+Settings in `.env`: `OWN_DOMAINS` (your email domains, comma-separated, so the client is told apart), `LAUNCH_PROJECT` (project key; asked when not set) and `LAUNCH_WELCOME_SEARCH`. Edit the emails in `config/launch-templates.json`, or put a team copy in `data/launch-templates.json`. Files over about 3 MB in all are not attached; the email links the ticket instead.
+
 ## Development
 
 ```bash

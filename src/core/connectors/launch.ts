@@ -58,6 +58,14 @@ export class LaunchConnector implements Connector {
     return this.sender;
   }
 
+  /** Open launch tickets, newest first. */
+  launches() {
+    return this.jira.launches();
+  }
+  async ticketLabels(key: string) {
+    return (await this.ticket(key, true)).labels;
+  }
+
   /** Read the ticket and return what the step's card starts with. */
   async prepare(step: LaunchStep, key: string): Promise<Understanding> {
     const t = await this.ticket(key, true);

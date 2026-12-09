@@ -11,6 +11,7 @@ import { RovoJiraConnector } from '../src/core/connectors/rovo.js';
 import { AuditLog, buildPlan, executePlan } from '../src/core/executor.js';
 import { loadTemplates, type LaunchStep } from '../src/core/launch.js';
 import { Questionnaire } from '../src/core/questionnaire.js';
+import { Session, type CoreToUi } from '../src/core/session.js';
 import { createFakeMs365, type FakeMs365 } from './helpers/fakeMs365.js';
 import { createFakeRovo, type FakeRovo } from './helpers/fakeRovo.js';
 
@@ -147,5 +148,74 @@ describe('step 5: close', () => {
     expect(plan!.card.title).toBe('Close this launch?');
     expect(await executePlan(s.conn, plan!, 'close', audit())).toMatchObject({ ok: true, stamp: 'Closed' });
     expect(s.jiraFake.calls.find((c) => c.name === 'transitionJiraIssue')!.args.transitionId).toBe('31');
+  });
+});
+
+describe('/automate in the conversation', () => {
+  const session = (launch = true) =>
+    new Session({
+      connections: s.connections.filter((c) => c.id !== 'launch'),
+      audit: audit(),
+      launch: launch ? () => ({ connector: s.launch, connection: s.conn, welcomeSearch: 'Ready to get your program live', ownDomains: ['contoso.example'] }) : undefined,
+    });
+  const question = (m: CoreToUi[]) => (m.find((x) => x.type === 'question') as Extract<CoreToUi, { type: 'question' }> | undefined)?.question;
+  const cardOf = (m: CoreToUi[]) => m.find((x) => x.type === 'card') as Extract<CoreToUi, { type: 'card' }> | undefined;
+  const pick = (q: { choices: { id: string; label: string }[] }, label: string | RegExp) =>
+    q.choices.find((c) => (typeof label === 'string' ? c.label === label : label.test(c.label)))!.id;
+
+  it('lists the open launches with their next step', async () => {
+    const t = session();
+    let out = await t.handle({ type: 'submit', text: '/automate' });
+    out = await t.handle({ type: 'answer', choiceId: pick(question(out)!, 'Client launch') });
+    expect(question(out)!.choices.map((c) => [c.label, c.detail])).toEqual([
+      ['Start a new launch', 'from a welcome email'],
+      ['KAN-50 Launch: Jane', 'next: send tracking docs'],
+      ['KAN-51 Launch: Globex', 'next: request test data'],
+      ['KAN-53 Launch: Hooli', "next: log the client's reply"],
+    ]);
+  });
+
+  it('starts a launch from the welcome email: a ticket with the client\'s details and the launch label', async () => {
+    const t = session();
+    let out = await t.handle({ type: 'submit', text: '/automate' });
+    out = await t.handle({ type: 'answer', choiceId: pick(question(out)!, 'Client launch') });
+    out = await t.handle({ type: 'answer', choiceId: 'new' });
+    out = await t.handle({ type: 'answer', choiceId: pick(question(out)!, /Welcome to your affiliate program launch/) });
+    for (let i = 0; i < 4 && question(out); i++) out = await t.handle({ type: 'answer', choiceId: pick(question(out)!, /My Software Team|^Task$/) });
+    const c = cardOf(out)!;
+    const row = (title: string) => c.card.rows.find((r) => r.title === title)?.value ?? '';
+    expect(row('Summary')).toBe('Launch: Jane');
+    expect(row('Description')).toContain('Email: jane@acme.example');
+    expect(row('Description')).toContain('MID: 12345');
+    expect(row('Labels')).toBe('kyro-launch');
+    expect(s.jiraFake.calls.filter((x) => x.name === 'createJiraIssue')).toHaveLength(0);
+    await t.handle({ type: 'confirm' });
+    expect(s.jiraFake.calls.find((x) => x.name === 'createJiraIssue')!.args.labels).toEqual(['kyro-launch']);
+  });
+
+  it('opens a launch\'s next step first, then its card', async () => {
+    const t = session();
+    let out = await t.handle({ type: 'submit', text: '/automate' });
+    out = await t.handle({ type: 'answer', choiceId: pick(question(out)!, 'Client launch') });
+    out = await t.handle({ type: 'answer', choiceId: 'KAN-50' });
+    expect(question(out)!.choices[0].label).toBe('Send tracking docs');
+    out = await t.handle({ type: 'answer', choiceId: question(out)!.choices[0].id });
+    expect(cardOf(out)!.card.title).toBe('Send the tracking docs?');
+  });
+
+  it('understands a typed step, by rule', async () => {
+    const out = await session().handle({ type: 'submit', text: 'send the tracking docs for KAN-50' });
+    expect(cardOf(out)!.card.title).toBe('Send the tracking docs?');
+    expect(cardOf(await session().handle({ type: 'submit', text: 'request test data for kan-50' }))!.card.title).toBe('Ask the client for test data?');
+  });
+
+  it('says why a step cannot start', async () => {
+    const out = await session().handle({ type: 'submit', text: 'send the tracking docs for KAN-51' });
+    expect(JSON.stringify(out)).toMatch(/no comments yet/);
+  });
+
+  it('names what to connect when it cannot run', async () => {
+    const out = await session(false).handle({ type: 'submit', text: '/automate' });
+    expect(JSON.stringify(out)).toMatch(/Jira and Microsoft 365/);
   });
 });

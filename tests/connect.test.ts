@@ -58,7 +58,7 @@ describe('/connect', () => {
       ['Jira Cloud', 'connected to example.atlassian.net'],
       ['Other connectors', 'coming later'],
     ]);
-    expect(await session.handle({ type: 'submit', text: '/conect' })).toEqual([{ type: 'info', text: 'Unknown command /conect. Try /connect.' }]);
+    expect(await session.handle({ type: 'submit', text: '/conect' })).toEqual([{ type: 'info', text: 'Unknown command /conect. Try /connect or /automate.' }]);
     expect(llm.calls).toHaveLength(0);
   });
 

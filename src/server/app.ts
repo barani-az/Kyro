@@ -1,6 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type AssignmentData, loadAssignment } from '../core/assignment.js';
+import { LaunchConnector } from '../core/connectors/launch.js';
+import { Ms365Connector } from '../core/connectors/ms365.js';
+import { loadTemplates } from '../core/launch.js';
+import type { LaunchDeps } from '../core/session.js';
 import type { Connection } from '../core/connectors/contract.js';
 import { ROVO_URL, RovoJiraConnector } from '../core/connectors/rovo.js';
 import { AuditLog } from '../core/executor.js';
@@ -107,7 +111,30 @@ export async function createApp(env: NodeJS.ProcessEnv, opts: AppOptions) {
   } catch (e) {
     log('app', (e as Error).message);
   }
-  const session = new Session({ connections, audit, llm, autoCreate: opts.autoCreate, connect, assignment });
+  // The client launch workflow: built when Jira and Microsoft 365 are both connected, and rebuilt if either changes.
+  let launchFor: { jira: unknown; mail: unknown; deps: LaunchDeps } | undefined;
+  const launch = (): LaunchDeps | undefined => {
+    const jira = connections.find((c) => c.connector instanceof RovoJiraConnector)?.connector as RovoJiraConnector | undefined;
+    const mail = connections.find((c) => c.connector instanceof Ms365Connector)?.connector as Ms365Connector | undefined;
+    if (!jira || !mail) return undefined;
+    if (launchFor?.jira !== jira || launchFor.mail !== mail) {
+      const templates = loadTemplates([path.join(opts.dataDir, 'launch-templates.json'), path.join(root, 'config', 'launch-templates.json')]);
+      const connector = new LaunchConnector(jira, mail, templates);
+      launchFor = {
+        jira,
+        mail,
+        deps: {
+          connector,
+          connection: { id: 'launch', name: 'Client launch', readOnly: false, connector },
+          welcomeSearch: env.LAUNCH_WELCOME_SEARCH || 'Ready to get your program live',
+          ownDomains: (env.OWN_DOMAINS ?? '').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean),
+          project: env.LAUNCH_PROJECT || undefined,
+        },
+      };
+    }
+    return launchFor.deps;
+  };
+  const session = new Session({ connections, audit, llm, autoCreate: opts.autoCreate, connect, assignment, launch });
   log('app', `ready: connections ${connections.map((c) => `${c.name}${c.readOnly ? ' (read-only)' : ''}`).join(', ') || 'none'}; AI ${llm ? 'on' : 'off (built-in rules)'}`);
   if (rovoError) log('app', `Atlassian Rovo not connected: ${rovoError}`);
   if (m365Error) log('app', `Microsoft 365 not connected: ${m365Error}`);

@@ -178,6 +178,10 @@ The app reaches Outlook, the calendar, To Do and Teams through [ms-365-mcp-serve
 - The audit log records who was suggested and who was chosen.
 - Nothing is assigned or created without the user confirming.
 
+## 9. Client launch emails: rules, not the AI
+
+The welcome email is read by fixed rules (`src/core/launch.ts`), and steps are chosen by the user or by fixed phrases. The client's address is read only from the ticket's "## Client" section, and is checked again just before sending. Every email shows a card. The welcome email's text goes into the ticket's description; nothing in this workflow is sent to the AI.
+
 ## Long-lead items
 
 These items take weeks and need someone with a budget or admin rights.

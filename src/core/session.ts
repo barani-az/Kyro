@@ -13,6 +13,8 @@ import {
 } from './advisor.js';
 import { type AssignmentData, type Complexity, findClient, looksNetwork, type Person, rank, type Task, warningsFor } from './assignment.js';
 import type { Connection, SourceContent } from './connectors/contract.js';
+import type { LaunchConnector } from './connectors/launch.js';
+import { clientSection, LAUNCH_LABEL, type LaunchDetails, type LaunchStep, nextStep, parseWelcome, STEP_NAME } from './launch.js';
 import { type AuditLog, buildPlan, executePlan, type Plan } from './executor.js';
 import type { LlmGateway } from './llm.js';
 import { clip, log } from './log.js';
@@ -156,6 +158,8 @@ type State =
   | { kind: 'connect'; step: 'tool' | 'account' | 'retry' | 'manage'; tool?: ConnectTool; work?: boolean; choices: Candidate[]; connected?: ConnectTool[] }
   | { kind: 'signing-in'; tool: ConnectTool; work?: boolean; how: 'browser' | 'code' }
   /** Choosing an assignee for an open draft, in plain replies. The draft is kept until something is picked. */
+  /** /automate: picking a workflow, a launch, its step, a welcome email, or the client's address. */
+  | { kind: 'automate'; step: 'workflow' | 'launch' | 'step' | 'welcome' | 'client'; choices: Candidate[]; key?: string; welcome?: { content: SourceContent; details: LaunchDetails } }
   | { kind: 'suggest'; draft: Draft; step: 'client' | 'rank'; task: Task; ranked: Person[]; recommended?: Person };
 
 /** A ticket draft: still being asked about, or on its confirmation card. */
@@ -179,10 +183,31 @@ export interface SessionDeps {
   connect?: ConnectHooks;
   /** Team and client records used to suggest an assignee. Without them, nothing is suggested. */
   assignment?: AssignmentData;
+  /** The client launch workflow, when Jira and Microsoft 365 are both connected. Asked each time, as connections change. */
+  launch?: () => LaunchDeps | undefined;
 }
 
 /** A subject or sender as the model sees it: one short line that can't open or close a quoted block. */
 const oneLine = (s: unknown) => String(s ?? '').replace(/<<<|>>>/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+export interface LaunchDeps {
+  connector: LaunchConnector;
+  connection: Connection;
+  /** Words that find welcome emails. */
+  welcomeSearch: string;
+  /** Our own email domains, so the client is told apart from us among the welcome email's recipients. */
+  ownDomains: string[];
+  /** The project launch tickets go in; asked when not set. */
+  project?: string;
+}
+
+// A launch step asked for in words, matched by rule.
+const TYPED_STEP: [RegExp, LaunchStep][] = [
+  [/^\s*send (?:the )?tracking docs (?:for|to|on) ([a-z][a-z0-9]+-\d+)\s*[.!]?\s*$/i, 'docs'],
+  [/^\s*(?:request|ask for) (?:the )?test data (?:for|on) ([a-z][a-z0-9]+-\d+)\s*[.!]?\s*$/i, 'data'],
+  [/^\s*log (?:the )?(?:client'?s )?reply (?:for|on|to) ([a-z][a-z0-9]+-\d+)\s*[.!]?\s*$/i, 'reply'],
+];
+const STEP_CHOICES: Candidate[] = (['docs', 'data', 'reply', 'close'] as LaunchStep[]).map((id) => ({ id, label: STEP_NAME[id].replace(/^./, (c) => c.toUpperCase()) }));
+
 const pad = (n: number) => String(n).padStart(2, '0');
 /** The action an understanding is for ("task", "status", …), if it is one. */
 const a0 = (u: Understanding) => u.fields.action?.value;
@@ -383,7 +408,13 @@ export class Session {
   private async submit(text: string, images?: string[]): Promise<CoreToUi[]> {
     // Commands are handled here and never reach the LLM.
     const command = text.trim().match(/^\/(\w+)/)?.[1]?.toLowerCase();
-    if (command) return command === 'connect' ? this.connectMenu() : [{ type: 'info', text: `Unknown command /${command}. Try /connect.` }];
+    if (command === 'connect') return this.connectMenu();
+    if (command === 'automate') return this.automateMenu();
+    if (command) return [{ type: 'info', text: `Unknown command /${command}. Try /connect or /automate.` }];
+    for (const [re, step] of TYPED_STEP) {
+      const key = !images?.length && this.deps.launch ? text.match(re)?.[1] : undefined;
+      if (key) return this.launchStep(step, key.toUpperCase());
+    }
     if (this.state.kind === 'suggest') {
       if (!images?.length) {
         if (CANCEL.test(text)) return this.drop();
@@ -629,6 +660,13 @@ export class Session {
       return [{ type: 'info', text: 'Finish signing in first, or press Cancel.' }];
     }
     if (s.kind === 'suggest') return msg.text ? this.submit(msg.text) : [{ type: 'info', text: 'Name who should take it, or say "go ahead".' }];
+    if (s.kind === 'automate') {
+      const m = matchAnswer(msg.text ?? '', s.choices);
+      const chosen = s.choices.find((c) => c.id === msg.choiceId) ?? (m.kind === 'one' ? m.matches[0] : undefined);
+      if (chosen) return this.onAutomate(s, chosen.id);
+      if (s.step === 'client' && msg.text && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(msg.text.trim())) return this.onAutomate(s, msg.text.trim().toLowerCase());
+      return msg.text ? this.submit(msg.text) : [{ type: 'info', text: 'Please pick one of the listed options.' }];
+    }
     if (this.deps.assignment && msg.text && !msg.choiceId && SUGGEST.test(msg.text)) return this.startSuggestion();
     if (s.kind === 'connect') {
       const m = matchAnswer(msg.text ?? '', s.choices);
@@ -1033,6 +1071,89 @@ export class Session {
       if (why.length) out.push(`Check the assignee: ${chosen.label} ${why.map((w) => WARNING[w] ?? w).join(' and ')}${data.sample ? ' (sample data)' : ''}.`);
     }
     return out;
+  }
+
+  /** /automate: the workflows Kyro can run, each step on request. */
+  private automateMenu(): CoreToUi[] {
+    if (!this.deps.launch?.()) {
+      return [{ type: 'assistant', text: 'Client launch needs both Jira and Microsoft 365. Run /connect to sign in to whichever is missing.', suggestions: ['/connect'] }];
+    }
+    const choices = [{ id: 'launch', label: 'Client launch', detail: 'welcome email to closed ticket' }];
+    this.state = { kind: 'automate', step: 'workflow', choices };
+    return [this.pickQuestion('automate', '__automate', 'Which workflow?', choices)];
+  }
+
+  private async onAutomate(s: Extract<State, { kind: 'automate' }>, id: string): Promise<CoreToUi[]> {
+    const launch = this.deps.launch?.();
+    if (!launch) return this.automateMenu();
+    const ask = (step: Extract<State, { kind: 'automate' }>['step'], text: string, choices: Candidate[], extra: Partial<Extract<State, { kind: 'automate' }>> = {}): CoreToUi[] => {
+      this.state = { kind: 'automate', step, choices, ...extra };
+      return [this.pickQuestion('automate', '__automate', text, choices)];
+    };
+    switch (s.step) {
+      case 'workflow': {
+        const open = await launch.connector.launches();
+        return ask('launch', 'Which launch?', [
+          { id: 'new', label: 'Start a new launch', detail: 'from a welcome email' },
+          ...open.map((l) => ({ id: l.key, label: `${l.key} ${l.summary}`, detail: `next: ${STEP_NAME[nextStep(l.labels)]}` })),
+        ]);
+      }
+      case 'launch': {
+        if (id !== 'new') {
+          const next = nextStep((await launch.connector.ticketLabels(id)) ?? []);
+          return ask('step', `${id}: what now?`, [...STEP_CHOICES.filter((c) => c.id === next), ...STEP_CHOICES.filter((c) => c.id !== next)], { key: id });
+        }
+        const mail = this.m365();
+        const found = mail ? (await mail.connector.lookup('email', launch.welcomeSearch)).slice(0, 8) : [];
+        if (!found.length) {
+          this.state = { kind: 'idle' };
+          return [{ type: 'assistant', text: `I found no welcome email matching "${launch.welcomeSearch}". Check that it is in your mailbox, then try again.` }];
+        }
+        return ask('welcome', 'Which welcome email?', found);
+      }
+      case 'step':
+        return this.launchStep(id as LaunchStep, s.key!);
+      case 'welcome': {
+        const content = await this.m365()!.connector.read!('email', id);
+        const details = parseWelcome(content.text, content.to ?? [], launch.ownDomains);
+        if (details.clientEmails.length === 1) return this.draftLaunch(content, details);
+        const choices = details.clientEmails.map((e) => ({ id: e, label: e }));
+        const why = choices.length ? 'The welcome email went to several addresses.' : "I couldn't find the client's address among the welcome email's recipients.";
+        return ask('client', `${why} Which is the client's? Pick one or type it.`, choices, { welcome: { content, details } });
+      }
+      case 'client':
+        return this.draftLaunch(s.welcome!.content, { ...s.welcome!.details, clientEmails: [id] });
+    }
+  }
+
+  /** Step 1: a ticket drafted from the welcome email, always shown on a card. */
+  private async draftLaunch(content: SourceContent, details: LaunchDetails): Promise<CoreToUi[]> {
+    const launch = this.deps.launch!()!;
+    this.lastSource = content;
+    this.conversational = true; // created only when the user confirms
+    const hint = (value: string) => ({ value, confidence: 0.95 });
+    const fields: Understanding['fields'] = {
+      summary: hint(`Launch: ${details.contact ?? content.title}`.slice(0, 120)),
+      description: hint(`${clientSection(details)}\n\n## Welcome email\n${content.text.slice(0, 3000)}`),
+      labels: hint(LAUNCH_LABEL),
+    };
+    if (launch.project) fields.project = hint(launch.project);
+    return this.toTicketTool(`Client launch: ${content.title}`, { operation: 'create', fields }, content);
+  }
+
+  /** Steps 2–5 of a launch: the card for one step of one ticket. */
+  private async launchStep(step: LaunchStep, key: string): Promise<CoreToUi[]> {
+    const launch = this.deps.launch?.();
+    if (!launch) return this.automateMenu();
+    let understanding: Understanding;
+    try {
+      understanding = await launch.connector.prepare(step, key);
+    } catch (e) {
+      this.state = { kind: 'idle' };
+      return [{ type: 'assistant', text: (e as Error).message }];
+    }
+    this.conversational = true;
+    return this.startFlow(`${STEP_NAME[step]} for ${key}`, launch.connection, understanding);
   }
 
   /** /connect: which tool, with each one's live status. */

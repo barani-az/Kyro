@@ -603,6 +603,7 @@ const picked = (stamp, text) => note('ok', stamp, text);
 // The commands listed when the message starts with "/". Add new ones here.
 const COMMANDS = [
   { name: '/connect', text: 'Connect Jira or Microsoft 365', key: '↵', run: () => submitText('/connect') },
+  { name: '/automate', text: 'Run a workflow, such as a client launch', key: '', run: () => follow('/automate') },
   { name: '/history', text: "Tickets you've made", key: MOD + 'H', run: () => showHistory() },
   { name: '/new', text: 'Start a new conversation', key: MOD + 'N', run: () => newChat() },
 ];
