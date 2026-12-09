@@ -373,6 +373,7 @@ describe('client launches in Jira', () => {
     expect((await jira().launches()).map((l) => [l.key, l.labels])).toEqual([
       ['KAN-50', ['kyro-launch']],
       ['KAN-51', ['kyro-launch', 'launch-docs-sent']],
+      ['KAN-53', ['kyro-launch', 'launch-docs-sent', 'launch-data-requested']],
     ]);
   });
 

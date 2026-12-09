@@ -62,7 +62,8 @@ const LINES: [keyof Omit<LaunchDetails, 'clientEmails'> | 'email', string][] = [
 
 /** The ticket's "## Client" section. Later steps read the client's address only from here. */
 export function clientSection(d: LaunchDetails): string {
-  const values: Record<string, string | undefined> = { ...d, email: d.clientEmails.length === 1 ? d.clientEmails[0] : undefined };
+  const { clientEmails, ...rest } = d;
+  const values: Record<string, string | undefined> = { ...rest, email: clientEmails.length === 1 ? clientEmails[0] : undefined };
   return ['## Client', ...LINES.map(([k, label]) => `${label}: ${values[k] ?? '(not found)'}`)].join('\n');
 }
 

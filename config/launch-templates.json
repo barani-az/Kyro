@@ -5,6 +5,6 @@
   },
   "data": {
     "subject": "Test order details for your launch ({ticket})",
-    "body": "Hi {client},\n\nThank you for confirming your implementation. To place a test order, please reply with:\n\n- Shipping address\n- Coupon code\n- Cancellation rules\n- Testing guidelines\n- A time window for the test order\n\nBest regards,\n{sender}"
+    "body": "Hi {client},\n\nTo place test orders, please provide:\n\n- A multi-use discount code (ideally 70–90% off) to help validate discount reporting, if applicable.\n- Your shipping address.\n- Any specific test protocols or requirements (for example, product type, timing, or any other instructions).\n- A point of contact who can cancel the test orders once they have been placed.\n\nAdditionally, could you let me know a suitable time window during which I can place the test transactions while your team is available to cancel the test orders promptly?\n\nBest regards,\n{sender}"
   }
 }

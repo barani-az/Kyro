@@ -89,6 +89,7 @@ export function createFakeRovo(): FakeRovo {
       attachments: [{ id: '9001', filename: 'tracking-guide.pdf', mimeType: 'application/pdf', size: 3 }],
     },
     { key: 'KAN-51', summary: 'Launch: Globex', status: 'To Do', labels: ['kyro-launch', 'launch-docs-sent'], description: '## Client\nEmail: (not found)' },
+    { key: 'KAN-53', summary: 'Launch: Hooli', status: 'To Do', labels: ['kyro-launch', 'launch-docs-sent', 'launch-data-requested'], description: '## Client\nContact: Jane\nEmail: jane@acme.example' }, // nobody assigned
     { key: 'KAN-52', summary: 'Launch: Initech', status: 'Done', labels: ['kyro-launch'] },
     { key: 'NODONE-1', summary: 'A board with no way to Done', status: 'To Do' },
   ];
