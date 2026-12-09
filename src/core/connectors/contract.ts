@@ -43,6 +43,8 @@ export interface SourceContent {
   /** Who sent it (or the chat's name). */
   from: string;
   fromAddress?: string;
+  /** Who an email went to: its To and Cc addresses. */
+  to?: string[];
   text: string;
   link?: string;
   /** Files attached to an email, copied onto a ticket made from it. */

@@ -11,6 +11,9 @@ import type { Connector, SourceContent, SourceFile } from './contract.js';
  */
 export const MS365_VERSION = '0.191.0';
 
+/** Graph takes files inside the message only up to about this much in all; larger ones need an upload session. */
+export const MAX_ATTACH_BYTES = 3 * 1024 * 1024;
+
 const PERSONAL_TOOLS = [
   'login',
   'logout',
@@ -354,11 +357,12 @@ export class Ms365Connector implements Connector {
   /** The text of an email or chat the user picked, to draft a ticket from. */
   async read(kind: 'email' | 'chat', id: string): Promise<SourceContent> {
     if (kind === 'email') {
-      const m = await this.call('get-mail-message', { messageId: id, select: ['subject', 'from', 'body', 'webLink', 'receivedDateTime'] });
+      const m = await this.call('get-mail-message', { messageId: id, select: ['subject', 'from', 'toRecipients', 'ccRecipients', 'body', 'webLink', 'receivedDateTime'] });
       const from = m?.from?.emailAddress ?? {};
       const html = String(m?.body?.content ?? '');
       const files = await this.files(id).catch(() => []); // the email still opens if its files can't be listed
-      const content = { id, kind, title: m?.subject || '(no subject)', from: from.name || from.address || '', fromAddress: from.address, text: strip(html).slice(0, 6000), link: m?.webLink, files, links: emailLinks(html) };
+      const to = [...(m?.toRecipients ?? []), ...(m?.ccRecipients ?? [])].map((r: any) => String(r?.emailAddress?.address ?? '')).filter(Boolean);
+      const content = { id, kind, title: m?.subject || '(no subject)', from: from.name || from.address || '', fromAddress: from.address, to, text: strip(html).slice(0, 6000), link: m?.webLink, files, links: emailLinks(html) };
       this.seen.set(id, { id, label: content.title, detail: content.from, link: content.link });
       return content;
     }
@@ -389,6 +393,24 @@ export class Ms365Connector implements Connector {
     const r = await this.call('download-bytes', { target: `/me/messages/${encodeURIComponent(source.id)}/attachments/${encodeURIComponent(file.id)}/$value` });
     if (typeof r?.contentBytes !== 'string') throw new Error('no file content came back');
     return Buffer.from(r.contentBytes, 'base64');
+  }
+
+  /** Send an email with files. Only called after the user confirmed its card. */
+  async sendMail(mail: { to: string; subject: string; body: string; files: { name: string; contentType: string; bytes: Buffer }[] }) {
+    await this.call('send-mail', {
+      body: {
+        Message: {
+          subject: mail.subject,
+          body: { contentType: 'text', content: mail.body },
+          toRecipients: [{ emailAddress: { address: mail.to } }],
+          ...(mail.files.length
+            ? { attachments: mail.files.map((f) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: f.name, contentType: f.contentType, contentBytes: f.bytes.toString('base64') })) }
+            : {}),
+        },
+        SaveToSentItems: true,
+      },
+      confirm: true,
+    });
   }
 
   /** Graph wants a local time plus its zone; "2026-11-27 15:00" becomes 2026-11-27T15:00:00. */

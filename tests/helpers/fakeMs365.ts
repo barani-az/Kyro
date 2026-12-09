@@ -35,6 +35,32 @@ export const MAILS = [
   },
 ];
 
+/** A welcome email in the team's template, and the client's answer to the test-data request (made-up client). */
+export const LAUNCH_MAILS = [
+  {
+    id: 'AAMk-W=',
+    subject: 'Welcome to your affiliate program launch',
+    from: { emailAddress: { name: 'Priya Nair', address: 'priya@contoso.example' } },
+    toRecipients: [{ emailAddress: { name: 'Jane Doe', address: 'jane@acme.example' } }],
+    ccRecipients: [{ emailAddress: { name: 'Priya Nair', address: 'priya@contoso.example' } }],
+    receivedDateTime: '2026-12-01T09:00:00Z',
+    webLink: 'https://outlook.office.com/mail/AAMk-W',
+    body: {
+      contentType: 'text',
+      content: "Hi Jane,\nReady to get your program live? I am Priya Nair, it's great to meet you!\nYour Merchant Identification Number (MID) is listed here: 12345\nYour dedicated project board is linked here: https://board.example/acme\nYour dedicated Technical Implementation Specialist is: Ravi K\nBest regards,\nPriya Nair",
+    },
+  },
+  {
+    id: 'AAMk-R=',
+    subject: 'RE: Test order details for your launch',
+    from: { emailAddress: { name: 'Jane Doe', address: 'jane@acme.example' } },
+    toRecipients: [{ emailAddress: { name: 'Priya Nair', address: 'priya@contoso.example' } }],
+    receivedDateTime: '2026-12-03T10:00:00Z',
+    webLink: 'https://outlook.office.com/mail/AAMk-R',
+    body: { contentType: 'text', content: 'Shipping address: 1 Main St\nCoupon code: TEST10\nWindow: Monday 10-12' },
+  },
+];
+
 const PEOPLE = [
   { displayName: 'Arjun Kumar', scoredEmailAddresses: [{ address: 'arjun.kumar@contoso.example' }] },
   { displayName: 'Arjun Rao', scoredEmailAddresses: [{ address: 'arjun.rao@contoso.example' }] },
@@ -50,6 +76,8 @@ export interface FakeMs365State {
   signedIn: boolean;
   login: 'browser' | 'code' | 'blocked';
   codeIssued?: boolean;
+  /** Adds the client launch emails: a welcome email and the client's reply. */
+  launch?: boolean;
 }
 
 export interface FakeMs365 {
@@ -84,6 +112,7 @@ export function createFakeMs365(state: FakeMs365State = { signedIn: true, login:
     ],
     'list-2': [{ id: 't-3', title: 'KAN-4 Update the onboarding checklist', status: 'notStarted' }],
   };
+  const mails: any[] = state.launch ? [...MAILS, ...LAUNCH_MAILS] : MAILS;
   const server = new Server({ name: 'fake-ms365', version: '0' }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [] }));
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
@@ -124,7 +153,8 @@ export function createFakeMs365(state: FakeMs365State = { signedIn: true, login:
       case 'list-todo-task-lists':
         return ok({ value: [{ id: 'list-1', displayName: 'Tasks' }, { id: 'list-2', displayName: 'Work' }] });
       case 'list-mail-messages':
-        return ok({ value: MAILS.filter((m) => !term || `${m.subject} ${m.from.emailAddress.name}`.toLowerCase().includes(term)).map(({ body, ...m }) => m) });
+        // Graph's search also looks in the body and the sender's address.
+        return ok({ value: mails.filter((m) => !term || `${m.subject} ${m.from.emailAddress.name} ${m.from.emailAddress.address} ${m.body.content}`.toLowerCase().includes(term)).map(({ body, ...m }) => m) });
       case 'list-mail-attachments':
         return ok({ value: ATTACHMENTS[a.messageId] ?? [] });
       case 'download-bytes': {
@@ -134,7 +164,7 @@ export function createFakeMs365(state: FakeMs365State = { signedIn: true, login:
         return ok({ contentType: 'image/png', encoding: 'base64', contentLength: 3, contentBytes: Buffer.from('png').toString('base64') });
       }
       case 'get-mail-message': {
-        const m = MAILS.find((x) => x.id === a.messageId);
+        const m = mails.find((x) => x.id === a.messageId);
         return m ? ok(m) : fail('ErrorItemNotFound');
       }
       case 'list-relevant-people':

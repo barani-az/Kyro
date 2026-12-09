@@ -469,3 +469,20 @@ describe('Microsoft 365 in the conversation', () => {
     ]);
   });
 });
+
+describe('client launch emails', () => {
+  it('reads who an email went to', async () => {
+    const { connector } = await m365(true, { signedIn: true, login: 'browser', launch: true });
+    const welcome = await connector.read('email', 'AAMk-W=');
+    expect(welcome.to).toEqual(['jane@acme.example', 'priya@contoso.example']);
+  });
+
+  it('sends an email with files attached, only with confirm', async () => {
+    const { connector, fake } = await m365(true);
+    await connector.sendMail({ to: 'jane@acme.example', subject: 'Docs', body: 'Attached.', files: [{ name: 'guide.pdf', contentType: 'application/pdf', bytes: Buffer.from('pdf') }] });
+    const sent = fake.calls.find((c) => c.name === 'send-mail')!;
+    expect(sent.args.confirm).toBe(true);
+    expect(sent.args.body.Message.toRecipients).toEqual([{ emailAddress: { address: 'jane@acme.example' } }]);
+    expect(sent.args.body.Message.attachments).toEqual([{ '@odata.type': '#microsoft.graph.fileAttachment', name: 'guide.pdf', contentType: 'application/pdf', contentBytes: Buffer.from('pdf').toString('base64') }]);
+  });
+});
