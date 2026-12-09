@@ -414,6 +414,91 @@ export class RovoJiraConnector implements Connector {
     }
   }
 
+  // ---- client launches (src/core/launch.ts) ----
+
+  /** Open launch tickets: labelled kyro-launch and not done. */
+  async launches(): Promise<{ key: string; summary: string; labels: string[] }[]> {
+    const site = await this.ensureSite();
+    const res = await this.call('searchJiraIssuesUsingJql', { cloudId: site.cloudId, jql: 'labels = kyro-launch AND statusCategory != Done ORDER BY created DESC', maxResults: 30, fields: ['summary', 'labels'] });
+    return ((res?.issues ?? []) as any[]).map((i) => ({ key: String(i.key), summary: String(i.fields?.summary ?? ''), labels: (i.fields?.labels ?? []) as string[] }));
+  }
+
+  /** One ticket's summary, description, labels and assignee, by search (getJiraIssue leaves some of them out). */
+  async issueDetail(key: string): Promise<{ key: string; summary: string; description: string; labels: string[]; assignee?: { id: string; name: string }; url: string }> {
+    if (!ISSUE_KEY.test(key)) throw new Error(`${key} is not an issue key.`);
+    const site = await this.ensureSite();
+    const res = await this.call('searchJiraIssuesUsingJql', { cloudId: site.cloudId, jql: `key = ${key.toUpperCase()}`, maxResults: 1, fields: ['summary', 'description', 'labels', 'assignee'] });
+    const i = (res?.issues ?? [])[0];
+    if (!i) throw new Error(`${key} was not found.`);
+    const f = i.fields ?? {};
+    const assignee = f.assignee?.accountId ? { id: String(f.assignee.accountId), name: String(f.assignee.displayName ?? 'the assignee') } : undefined;
+    if (assignee) this.names.set(assignee.id, assignee.name);
+    const description = typeof f.description === 'string' ? f.description : JSON.stringify(f.description ?? '');
+    return { key: i.key, summary: String(f.summary ?? ''), description, labels: (f.labels ?? []) as string[], assignee, url: `${site.url}/browse/${i.key}` };
+  }
+
+  /** A ticket's comments as text, oldest first. */
+  async comments(key: string): Promise<{ text: string }[]> {
+    const site = await this.ensureSite();
+    const res = await this.call('listJiraIssueComments', { cloudId: site.cloudId, issueIdOrKey: key, orderBy: 'created', maxResults: 100 });
+    return ((res?.comments ?? res?.values ?? []) as any[]).map((c) => ({ text: typeof c.body === 'string' ? c.body : JSON.stringify(c.body ?? '') }));
+  }
+
+  /** Every file attached to a ticket. */
+  async ticketFiles(key: string): Promise<SourceFile[]> {
+    const site = await this.ensureSite();
+    const res = await this.call('getJiraIssue', { cloudId: site.cloudId, issueIdOrKey: key, fields: ['attachment'], fieldsByKeys: true });
+    return ((res?.fields?.attachment ?? []) as any[]).map((a) => ({ id: String(a.id), name: String(a.filename ?? 'file'), contentType: String(a.mimeType ?? 'application/octet-stream'), size: Number(a.size ?? 0) }));
+  }
+
+  /**
+   * A file's bytes. The tool returns a command holding a short-lived address; the address is read out of it, as
+   * for uploads, and fetched only from Atlassian.
+   */
+  async downloadFile(key: string, id: string): Promise<Buffer> {
+    const site = await this.ensureSite();
+    const res = await this.call('downloadJiraIssueAttachment', { cloudId: site.cloudId, attachmentId: id });
+    const command = String(res?.downloadCommand ?? res?.command ?? '');
+    const url = command.match(/curl\s+(?:-[-\w]+\s+)*'([^']+)'/)?.[1] ?? res?.url;
+    const allowed = (u: string) => {
+      try {
+        const h = new URL(u);
+        return h.protocol === 'https:' && (/\.atlassian\.(com|net)$/.test(h.hostname) || h.origin === new URL(site.url).origin);
+      } catch {
+        return false;
+      }
+    };
+    if (!url || !allowed(url)) throw new Error(`Jira did not give a download address for a file on ${key}.`);
+    const headers: Record<string, string> = {};
+    for (const [, k, v] of command.matchAll(/--header '([^:']+):\s*([^']*)'/g)) headers[k] = v;
+    const got = await timed('rovo', 'download file', () => (this.opts.fetch ?? fetch)(url, { headers }), { args: { id } });
+    if (!got.ok) throw new Error(`download failed (${got.status})`);
+    return Buffer.from(await got.arrayBuffer());
+  }
+
+  /** Add a label, keeping the ones there (Jira replaces the whole list). */
+  async addLabel(key: string, label: string) {
+    const { labels } = await this.issueDetail(key);
+    if (labels.includes(label)) return;
+    const site = await this.ensureSite();
+    await this.call('editJiraIssue', { cloudId: site.cloudId, issueIdOrKey: key, fields: { labels: [...labels, label] } });
+  }
+
+  async comment(key: string, text: string, mentionAccountId?: string) {
+    const site = await this.ensureSite();
+    await this.postComment(site.cloudId, key, text, mentionAccountId);
+  }
+
+  /** Move a ticket to Done by whichever transition leads there. Returns the status it reached. */
+  async closeIssue(key: string): Promise<string> {
+    const site = await this.ensureSite();
+    const res = await this.call('listJiraIssueTransitions', { cloudId: site.cloudId, issueIdOrKey: key });
+    const t = ((res?.transitions ?? []) as any[]).find((x) => x.to?.statusCategory?.key === 'done' || /^(done|closed|resolved)$/i.test(String(x.to?.name ?? '')));
+    if (!t) throw new Error(`${key} has no way to Done from where it is.`);
+    await this.call('transitionJiraIssue', { cloudId: site.cloudId, issueIdOrKey: key, transitionId: String(t.id) });
+    return String(t.to?.name ?? 'Done');
+  }
+
   /** Post a comment. With `mention` (an account id) it starts with an @mention, which makes Jira notify that person. */
   private async postComment(cloudId: string, issue: string, text = 'Please take a look.', mention?: string) {
     if (!mention) return this.call('addOrEditJiraIssueComment', { cloudId, issueIdOrKey: issue, commentBody: text });

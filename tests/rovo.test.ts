@@ -364,3 +364,54 @@ describe('Rovo through the questionnaire', () => {
     expect(q.choices.map((c: any) => c.label)).toEqual(['Arjun Kumar', 'Arjun Rao']);
   });
 });
+
+describe('client launches in Jira', () => {
+  const download = (bytes: string) => (async (url: string) => (url.startsWith('https://api.media.atlassian.com/') ? new Response(bytes) : new Response('no', { status: 403 }))) as unknown as typeof fetch;
+  const jira = () => new RovoJiraConnector(client, { fetch: download('pdf') });
+
+  it('lists open launches only', async () => {
+    expect((await jira().launches()).map((l) => [l.key, l.labels])).toEqual([
+      ['KAN-50', ['kyro-launch']],
+      ['KAN-51', ['kyro-launch', 'launch-docs-sent']],
+    ]);
+  });
+
+  it('reads a launch ticket: description, labels, assignee and link', async () => {
+    expect(await jira().issueDetail('KAN-50')).toMatchObject({
+      key: 'KAN-50',
+      summary: 'Launch: Jane',
+      labels: ['kyro-launch'],
+      assignee: { id: 'acc-1', name: 'Arjun Kumar' },
+      url: `${SITE}/browse/KAN-50`,
+    });
+    expect((await jira().issueDetail('KAN-50')).description).toContain('Email: jane@acme.example');
+  });
+
+  it('reads comments oldest first, and the ticket\'s files', async () => {
+    expect((await jira().comments('KAN-50')).map((c) => c.text)).toEqual(['Kickoff booked.', 'Tracking docs attached. Tracking code: TRK-777']);
+    expect(await jira().ticketFiles('KAN-50')).toEqual([{ id: '9001', name: 'tracking-guide.pdf', contentType: 'application/pdf', size: 3 }]);
+  });
+
+  it('downloads a file only from Atlassian', async () => {
+    expect((await jira().downloadFile('KAN-50', '9001')).toString()).toBe('pdf');
+    await expect(jira().downloadFile('KAN-50', '666')).rejects.toThrow(/download address/);
+  });
+
+  it('adds a label to the ones already there', async () => {
+    await jira().addLabel('KAN-50', 'launch-docs-sent');
+    const edit = fake.calls.find((c) => c.name === 'editJiraIssue')!;
+    expect(edit.args.fields).toEqual({ labels: ['kyro-launch', 'launch-docs-sent'] });
+  });
+
+  it('comments, with an @mention when asked', async () => {
+    await jira().comment('KAN-50', 'Reply logged.', 'acc-1');
+    const posted = fake.calls.filter((c) => c.name === 'addOrEditJiraIssueComment').at(-1)!;
+    expect(posted.args.commentBody).toContain('data-user-id="acc-1"');
+  });
+
+  it('closes by the transition that leads to Done, and says when there is none', async () => {
+    expect(await jira().closeIssue('KAN-50')).toBe('Done');
+    expect(fake.calls.find((c) => c.name === 'transitionJiraIssue')!.args.transitionId).toBe('31');
+    await expect(jira().closeIssue('NODONE-1')).rejects.toThrow(/Done/);
+  });
+});
