@@ -142,6 +142,16 @@ describe('step 4: log the client\'s reply', () => {
   });
 });
 
+describe('a file that fails after the comment', () => {
+  it('still reports the reply as logged, since the comment is already on the ticket', async () => {
+    const { plan } = await card(s, 'reply', 'KAN-50');
+    const result = await executePlan(s.conn, plan!, 'log reply', audit());
+    expect(result).toMatchObject({ ok: true });
+    expect((result as { stamp: string }).stamp).toMatch(/order-notes.docx/);
+    expect(s.jiraFake.calls.find((c) => c.name === 'editJiraIssue')!.args.fields.labels).toContain('launch-reply-logged');
+  });
+});
+
 describe('step 5: close', () => {
   it('closes the ticket on confirm', async () => {
     const { plan } = await card(s, 'close', 'KAN-50');

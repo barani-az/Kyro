@@ -100,6 +100,8 @@ const ATTACHMENTS: Record<string, { id: string; name: string; contentType: strin
     { id: 'att-2', name: 'logo.png', contentType: 'image/png', size: 3_000, isInline: true },
     { id: 'att-3', name: 'Original message', contentType: 'message/rfc822', size: 5_000, isInline: false },
   ],
+  // The client's reply carries a file that cannot be downloaded.
+  'AAMk-R=': [{ id: 'att-r', name: 'order-notes.docx', contentType: 'application/octet-stream', size: 20_000, isInline: false }],
 };
 
 export function createFakeMs365(state: FakeMs365State = { signedIn: true, login: 'browser' }): FakeMs365 {

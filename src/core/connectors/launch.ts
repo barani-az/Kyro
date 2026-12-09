@@ -211,11 +211,23 @@ export class LaunchConnector implements Connector {
         case 'reply': {
           const reply = await this.mail.read('email', p.email);
           await this.jira.comment(t.key, `The client replied (${reply.title}):\n\n${reply.text}`, t.assignee?.id);
+          // The comment is on the ticket now: anything failing after this is reported, never turned into an error,
+          // so nobody logs the reply twice.
+          const missed: string[] = [];
           for (const f of reply.files ?? []) {
-            await this.jira.attach(t.key, f, await this.mail.download(reply, f)).catch((e) => log('launch', `${t.key}: could not attach ${f.name}: ${(e as Error).message}`));
+            try {
+              await this.jira.attach(t.key, f, await this.mail.download(reply, f));
+            } catch (e) {
+              log('launch', `${t.key}: could not attach ${f.name}: ${(e as Error).message}`);
+              missed.push(f.name);
+            }
           }
-          await this.jira.addLabel(t.key, STEP_LABEL.reply);
-          return { ok: true, id: t.key, url: t.url, stamp: t.assignee ? `Reply logged, ${t.assignee.name} notified` : 'Reply logged' };
+          const rest = await this.jira.addLabel(t.key, STEP_LABEL.reply).then(
+            () => '',
+            (e) => `, but the ticket's label could not be set: ${(e as Error).message}`,
+          );
+          const stamp = t.assignee ? `Reply logged, ${t.assignee.name} notified` : 'Reply logged';
+          return { ok: true, id: t.key, url: t.url, stamp: `${stamp}${missed.length ? `; not attached: ${missed.join(', ')}` : ''}${rest}` };
         }
         case 'close':
           await this.jira.closeIssue(t.key);
