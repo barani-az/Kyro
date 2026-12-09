@@ -81,7 +81,14 @@ export class AuditLog {
       .readFileSync(this.file, 'utf8')
       .split('\n')
       .filter(Boolean)
-      .map((l) => JSON.parse(l) as AuditEntry)
+      // A half-written or damaged line is skipped, so one bad line can't take down history and every request.
+      .flatMap((l) => {
+        try {
+          return [JSON.parse(l) as AuditEntry];
+        } catch {
+          return [];
+        }
+      })
       .slice(-limit)
       .reverse();
   }

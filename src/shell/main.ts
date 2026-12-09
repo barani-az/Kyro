@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, screen, shell, systemPreferences, Tray } from 'electron';
+import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, safeStorage, screen, session, shell, systemPreferences, Tray } from 'electron';
 import { log } from '../core/log.js';
 import type { UiToCore } from '../core/session.js';
 import { createApp, type App } from '../server/app.js';
@@ -38,7 +38,7 @@ const APP_ICON = path.join(ICONS, 'kyro.png');
 
 // ---- settings: what the tray menu, the connections screen and the theme button change ----
 const settingsFile = path.join(dataDir, 'settings.json');
-const settings: { autoCreate: boolean; theme?: 'light' | 'dark' } = { autoCreate: true, ...readJson(settingsFile) };
+const settings: { autoCreate: boolean; theme?: 'light' | 'dark' } = { autoCreate: false, ...readJson(settingsFile) }; // writing without asking is opt-in
 function readJson(file: string): Record<string, unknown> {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -329,9 +329,16 @@ async function captureScreen(): Promise<string | { error: string } | { cancelled
 }
 
 function wireIpc() {
-  ipcMain.handle('assistant:capture', () => captureScreen());
+  // Only the chat window may ask for any of this.
+  const ours = (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => e.sender === win?.webContents;
+  const handle = (channel: string, run: (...args: any[]) => unknown) =>
+    ipcMain.handle(channel, (e, ...args) => {
+      if (!ours(e)) throw new Error('Not allowed.');
+      return run(...args);
+    });
+  handle('assistant:capture', () => captureScreen());
   const allowed = new Set(['submit', 'answer', 'stop', 'confirm', 'cancel', 'fallback', 'new', 'wait']);
-  ipcMain.handle('assistant:message', async (_e, msg: UiToCore) => {
+  handle('assistant:message', async (msg: UiToCore) => {
     if (!msg || typeof msg !== 'object' || !allowed.has(msg.type)) return [{ type: 'error', message: 'Unknown message.' }];
     const out = await core!.session.handle(msg);
     // A sign-in usually finishes while the window is hidden behind the browser: say so.
@@ -343,18 +350,22 @@ function wireIpc() {
     }
     return out;
   });
-  ipcMain.handle('assistant:connections', () => core!.describe());
-  ipcMain.handle('assistant:audit', () => core!.audit.list());
-  ipcMain.on('assistant:hide', () => (log('window', 'hidden (Esc)'), hideWindow()));
+  handle('assistant:connections', () => core!.describe());
+  handle('assistant:audit', () => core!.audit.list());
+  ipcMain.on('assistant:hide', (e) => {
+    if (!ours(e)) return;
+    log('window', 'hidden (Esc)');
+    hideWindow();
+  });
   // The page reports how tall it is; the window grows or shrinks to match, anchored at the top.
-  ipcMain.on('assistant:resize', (_e, height: unknown) => {
-    if (!win || DEMO || typeof height !== 'number' || !Number.isFinite(height)) return;
+  ipcMain.on('assistant:resize', (e, height: unknown) => {
+    if (!ours(e) || !win || DEMO || typeof height !== 'number' || !Number.isFinite(height)) return;
     const max = Math.min(MAX_HEIGHT, availableHeight);
     win.setContentSize(WIDTH, Math.round(Math.max(MIN_HEIGHT, Math.min(height, max))));
   });
-  ipcMain.handle('assistant:autocreate', (_e, on: unknown) => setAutoCreate(on === true));
+  handle('assistant:autocreate', (on: unknown) => setAutoCreate(on === true));
   // The theme button: every window (and the Mac's blur) follows nativeTheme, and the choice is kept for next time.
-  ipcMain.handle('assistant:theme', (_e, theme: unknown) => {
+  handle('assistant:theme', (theme: unknown) => {
     if (theme !== 'light' && theme !== 'dark') return;
     nativeTheme.themeSource = settings.theme = theme;
     log('theme', theme);
@@ -497,8 +508,16 @@ if (!app.requestSingleInstanceLock()) {
     if (SMOKE) settings.autoCreate = false;
     if (settings.theme === 'light' || settings.theme === 'dark') nativeTheme.themeSource = settings.theme; // the theme button's last choice
     if (process.env.SMOKE_THEME === 'light' || process.env.SMOKE_THEME === 'dark') nativeTheme.themeSource = process.env.SMOKE_THEME;
+    // Our pages need no camera, microphone, location or the like; only copying the sign-in code.
+    const allowed = (permission: string) => permission === 'clipboard-sanitized-write';
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(allowed(permission)));
+    session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed(permission));
+    // The saved Jira sign-in is encrypted with the operating system's own protection where there is one.
+    const cipher = safeStorage.isEncryptionAvailable()
+      ? { encrypt: (text: string) => safeStorage.encryptString(text), decrypt: (data: Buffer) => safeStorage.decryptString(data) }
+      : undefined;
     try {
-      core = await createApp(loadEnv(), { dataDir, root: app.getAppPath(), autoCreate: () => settings.autoCreate });
+      core = await createApp(loadEnv(), { dataDir, root: app.getAppPath(), autoCreate: () => settings.autoCreate, cipher });
     } catch (e) {
       // With ROVO_ONLY there is no fallback connection, so say what is wrong instead of failing silently.
       console.error((e as Error).message);

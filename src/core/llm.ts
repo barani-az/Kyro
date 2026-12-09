@@ -132,6 +132,10 @@ export class FallbackGateway implements LlmGateway {
  */
 export function gatewayFromEnv(env: NodeJS.ProcessEnv): LlmGateway | undefined {
   if (env.LLM_BASE_URL && env.LLM_MODEL) {
+    const url = new URL(env.LLM_BASE_URL);
+    if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+      throw new Error('LLM_BASE_URL must use https (plain http is only allowed for a model on this machine).');
+    }
     return new OpenAiCompatGateway({ baseUrl: env.LLM_BASE_URL, model: env.LLM_MODEL, apiKey: env.LLM_API_KEY });
   }
   if (env.GEMINI_API_KEY) {

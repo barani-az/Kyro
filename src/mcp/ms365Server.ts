@@ -24,7 +24,8 @@ export function ms365Command(root: string, env: NodeJS.ProcessEnv, extra: string
     command: process.execPath,
     args: [path.join(root, 'node_modules', '@softeria', 'ms-365-mcp-server', 'dist', 'index.js'), ...extra, ...ms365Args(work)],
     env: {
-      ...(process.env as Record<string, string>),
+      // Everything but our AI keys: the Microsoft 365 server is someone else's code and has no use for them.
+      ...(Object.fromEntries(Object.entries(process.env).filter(([k]) => !/API_KEY|^LLM_|^GEMINI_/i.test(k))) as Record<string, string>),
       ELECTRON_RUN_AS_NODE: '1',
       MS365_MCP_REQUIRE_CONFIRM: 'true', // the server refuses any write without confirm: true
       ...(env.M365_TENANT_ID ? { MS365_MCP_TENANT_ID: env.M365_TENANT_ID } : {}),
