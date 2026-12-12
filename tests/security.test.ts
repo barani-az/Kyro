@@ -9,6 +9,7 @@ import { RovoJiraConnector } from '../src/core/connectors/rovo.js';
 import { AuditLog } from '../src/core/executor.js';
 import { gatewayFromEnv, type LlmCall, type LlmGateway } from '../src/core/llm.js';
 import { configureLog } from '../src/core/log.js';
+import { privateDir } from '../src/core/private.js';
 import { Session, type CoreToUi, type SessionDeps } from '../src/core/session.js';
 import { ms365Command } from '../src/mcp/ms365Server.js';
 import { codeFromCallback, FileOAuthProvider, isSafeToOpen } from '../src/mcp/remote.js';
@@ -221,5 +222,48 @@ describe('what leaves, and what is written down', () => {
     const good = { at: '2026-12-08T00:00:00Z', connection: 'x', request: 'r', step: { connectionId: 'x', op: 'create', params: {} }, result: { ok: true, id: 'A-1', url: '' } };
     fs.writeFileSync(file, `${JSON.stringify(good)}\n{"at": half a line\n`);
     expect(new AuditLog(file).list()).toHaveLength(1);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('local files only this user can read', () => {
+  const mode = (p: string) => fs.statSync(p).mode & 0o777;
+  const entry = { at: '2026-12-12T00:00:00Z', connection: 'x', request: 'r', step: { connectionId: 'x', op: 'create' as const, params: {} }, result: { ok: true as const, id: 'A-1', url: '' } };
+  const openDir = () => {
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sec-')), 'data');
+    fs.mkdirSync(dir, { mode: 0o755 });
+    fs.chmodSync(dir, 0o755);
+    return dir;
+  };
+
+  it('makes the data folder private, even one that already exists', () => {
+    const dir = openDir();
+    privateDir(dir);
+    expect(mode(dir)).toBe(0o700);
+  });
+
+  it('keeps the audit log and its folder private, even when an older version left them open', () => {
+    const dir = openDir();
+    const file = path.join(dir, 'audit.jsonl');
+    fs.writeFileSync(file, '', { mode: 0o644 });
+    fs.chmodSync(file, 0o644);
+    new AuditLog(file).write(entry);
+    expect(mode(file)).toBe(0o600);
+    expect(mode(dir)).toBe(0o700);
+  });
+
+  it('keeps a new audit log private', () => {
+    const file = path.join(openDir(), 'audit.jsonl');
+    new AuditLog(file).write(entry);
+    expect(mode(file)).toBe(0o600);
+  });
+
+  it('keeps the saved sign-in private, even when an older version left it open', () => {
+    const dir = openDir();
+    const file = path.join(dir, 'oauth.json');
+    fs.writeFileSync(file, '{}', { mode: 0o644 });
+    fs.chmodSync(file, 0o644);
+    new FileOAuthProvider(file, 'http://127.0.0.1:8976/callback', () => undefined).saveTokens({ access_token: 't', token_type: 'Bearer' });
+    expect(mode(file)).toBe(0o600);
+    expect(mode(dir)).toBe(0o700);
   });
 });

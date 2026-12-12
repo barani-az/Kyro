@@ -11,6 +11,7 @@ import type {
   OAuthClientMetadata,
   OAuthTokens,
 } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { privateDir, privateFile } from '../core/private.js';
 
 interface Stored {
   clientInformation?: OAuthClientInformationMixed;
@@ -64,9 +65,10 @@ export class FileOAuthProvider implements OAuthClientProvider {
     }
   }
   private save(data: Stored) {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    privateDir(path.dirname(this.file));
     const text = JSON.stringify(data);
     fs.writeFileSync(this.file, this.cipher ? JSON.stringify({ enc: this.cipher.encrypt(text).toString('base64') }) : text, { mode: 0o600 });
+    privateFile(this.file); // the mode above only applies to a new file
   }
   private write(patch: Partial<Stored>) {
     if (!this.cipher && this.file_()?.enc) throw new Error(`The saved sign-in is encrypted by the app. Sign in from the app, or delete ${this.file}.`);

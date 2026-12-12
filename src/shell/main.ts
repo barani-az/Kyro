@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, safeStorage, screen, session, shell, systemPreferences, Tray } from 'electron';
 import { log } from '../core/log.js';
+import { privateDir } from '../core/private.js';
 import type { UiToCore } from '../core/session.js';
 import { createApp, type App } from '../server/app.js';
 import { recordDemo } from './demo.js';
@@ -32,7 +33,7 @@ const HOTKEYS = defaultHotkeys(process.platform, process.env.HOTKEY);
 const DEMO_HEIGHT = 600; // fixed while recording, so every captured frame is the same size
 
 const dataDir = app.isPackaged ? app.getPath('userData') : path.join(app.getAppPath(), 'data');
-fs.mkdirSync(dataDir, { recursive: true });
+privateDir(dataDir);
 const ICONS = path.join(app.getAppPath(), 'assets', 'icons'); // made from kyro.svg and kyro-mark.svg
 const APP_ICON = path.join(ICONS, 'kyro.png');
 

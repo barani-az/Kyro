@@ -6,6 +6,7 @@ import { ROVO_URL, RovoJiraConnector } from '../core/connectors/rovo.js';
 import { AuditLog } from '../core/executor.js';
 import { gatewayFromEnv } from '../core/llm.js';
 import { configureLog, log } from '../core/log.js';
+import { privateDir } from '../core/private.js';
 import { Session } from '../core/session.js';
 import { connectMs365, followMs365Log } from '../mcp/ms365Server.js';
 import { createConnect } from './connect.js';
@@ -30,6 +31,7 @@ export type App = Awaited<ReturnType<typeof createApp>>;
  */
 export async function createApp(env: NodeJS.ProcessEnv, opts: AppOptions) {
   configureLog(env.LOG);
+  privateDir(opts.dataDir); // sign-ins, the audit log and settings: only this user may open the folder
   log('app', `starting (data in ${opts.dataDir})`);
   const connections: Connection[] = [];
   const rovoStore = path.join(opts.dataDir, 'rovo-oauth.json');

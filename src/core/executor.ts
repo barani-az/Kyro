@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Ajv } from 'ajv';
 import type { Connection } from './connectors/contract.js';
 import { log } from './log.js';
+import { privateDir, privateFile } from './private.js';
 import type { ConfirmationCard, ExecResult, Fields, JsonSchema, PlanStep } from './types.js';
 
 const ajv = new Ajv({ allErrors: true, strict: false });
@@ -67,13 +68,14 @@ export interface AuditEntry {
   suggestion?: { suggested: string[]; chosen: string };
 }
 
-/** Local log of every write: connection, request, approved plan and result. Never holds credentials. */
+/** Local log of every write: connection, request, approved plan and result. Never holds credentials; only this user can read it. */
 export class AuditLog {
   constructor(private file: string) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
+    privateDir(path.dirname(file));
+    privateFile(file);
   }
   write(entry: AuditEntry) {
-    fs.appendFileSync(this.file, JSON.stringify(entry) + '\n');
+    fs.appendFileSync(this.file, JSON.stringify(entry) + '\n', { mode: 0o600 });
   }
   list(limit = 50): AuditEntry[] {
     if (!fs.existsSync(this.file)) return [];
