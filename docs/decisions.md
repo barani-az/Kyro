@@ -165,7 +165,7 @@ The app reaches Outlook, the calendar, To Do and Teams through [ms-365-mcp-serve
 - **It is a community project, not Microsoft's, and it holds the Microsoft tokens.** It needs a security review before a company rollout, and upgrades must stay pinned to exact versions.
 - **The Artizent tenant may block the ready-made app.** If so, use our own registration (the Entra request below).
 - **The ready-made app only signs in with a code.** Its registration does not accept a browser redirect to this machine ("redirect_uri is not valid", seen on 2026-11-26 with a personal account). Browser sign-in arrives with our own registration.
-- **Token key on disk.** npm skipped keytar's native build, so the server keeps its token key in a file next to its cache instead of in the OS keychain. A release build needs keytar built for Electron.
+- **Token key in the OS keychain.** The server encrypts its token cache (AES-GCM, a file only this user can read) and keeps the key in the system credential store through keytar: the macOS login keychain here, checked on 2026-12-12. keytar 7.9 uses Node-API, so the same build loads under Electron. If keytar cannot load, the server falls back to a key file next to the cache, so a release build should check where the key went.
 
 **Needs sign-off:** using a third-party server for Microsoft 365, and the security review.
 

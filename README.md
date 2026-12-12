@@ -87,10 +87,16 @@ confirmed once**, even across Jira and Microsoft 365. Each part reports its own 
 - **Emails, replies, invites and Teams messages always show a card** with the exact recipient and
   full text, and the Microsoft 365 server refuses any write the card didn't approve.
 - **Screenshots are taken only when you press the button**, and go to the AI only when you send them.
-- **Email and chat text is passed to the AI as quoted data**, which it is told never to take orders
-  from.
+- **Text written by other people is passed to the AI as quoted data**, which it is told never to take
+  orders from: emails, chats, Jira issue titles and project names, and text in screenshots.
+- **Passwords, keys and tokens are hidden** before anything is sent to the AI.
+- **A yes counts only for the card you saw.** If the card changed before your yes arrived, nothing is
+  sent and the new card is shown.
 - **Sign-in happens on the service's own page**, so Kyro never sees your password.
-- **Keys and tokens are never logged.** The audit log (`data/audit.jsonl`) stays on your machine.
+- **Keys and tokens are never logged.** The audit log (`data/audit.jsonl`) stays on your machine, in a
+  folder only your user account can open.
+- **The Jira sign-in asks only for Jira permissions** (read, search and change issues). It asks for
+  nothing that deletes, and nothing in Confluence, Bitbucket or other Atlassian products.
 
 ---
 
@@ -207,7 +213,9 @@ It starts with made-up records from `config/assignment.sample.json`, and says so
 ### Security notes
 
 - "Create tickets without asking" is off unless you turn it on. Anything drafted from an email or chat always shows a card.
-- The desktop app encrypts the Jira sign-in (`data/rovo-oauth.json`). Developer scripts and `npm run web` can't read an encrypted file; delete it to sign in from them.
+- The desktop app encrypts the Jira sign-in (`data/rovo-oauth.json`) with the operating system's own protection (the Keychain on a Mac, DPAPI on Windows), and encrypts a plain one left by an older version the first time it starts. Developer scripts and `npm run web` can't read an encrypted file; delete it to sign in from them.
+- A Jira sign-in made before 12 Dec 2026 still holds every Atlassian permission. Sign out and back in (`/connect`) to get the narrower one.
+- When Jira or Microsoft 365 say "too many requests", Kyro waits and tries again (after 1, 2 and 4 seconds). Other failures are never repeated, so a write is not sent twice.
 - `npm run web` accepts requests only from its own page. `LLM_BASE_URL` must be https unless the model runs on this machine.
 
 ## Development
@@ -255,9 +263,7 @@ docs/            decisions, specification and plans
 ## Roadmap
 
 **Next: trust and security**
-- Store sign-ins in the OS keychain. The Jira sign-in is a plain file today.
-- Ask Atlassian for least-privilege scopes only. Sign-in currently requests all of them.
-- Tie each confirmation to its exact plan, and handle messages strictly one at a time.
+- Rules for what may be sent to the AI, per connection (for example a client's Jira under NDA).
 - Show plain-language errors (for example when Microsoft blocks an account from sending), and save an
   unsent reply as an Outlook draft so nothing you wrote is lost.
 
