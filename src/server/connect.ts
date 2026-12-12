@@ -22,6 +22,8 @@ export interface ConnectDeps {
    * Microsoft 365 needs the account kind; Jira's saved sign-in is its token file.
    */
   remember?(tool: ConnectTool, settings?: { work: boolean }): void;
+  /** Cancel the saved sign-in with the service itself before it is forgotten. True when the service confirmed it. */
+  revoke?(tool: ConnectTool): Promise<boolean>;
   /** Where to report each sign-in step (the terminal, in the app). */
   log?(line: string): void;
 }
@@ -183,8 +185,10 @@ export function createConnect(d: ConnectDeps): ConnectHooks {
       // Microsoft 365's tokens live in its server's cache, so the server clears them.
       if (tool === 'm365' && conn) await (conn.connector as Ms365Connector).logout().catch(() => undefined);
       await conn?.connector.close?.().catch(() => undefined);
+      // Before the saved copy is forgotten, so the tokens are still there to cancel.
+      const revoked = (await d.revoke?.(tool).catch(() => false)) ?? false;
       d.remember?.(tool);
-      log(`${tool === 'm365' ? 'Microsoft 365' : 'Jira Cloud'}: signed out`);
+      log(`${tool === 'm365' ? 'Microsoft 365' : 'Jira Cloud'}: signed out${revoked ? ', and the sign-in was cancelled with the service' : ''}`);
     },
   };
 }

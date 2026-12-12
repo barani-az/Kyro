@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { RovoJiraConnector, ROVO_URL } from '../core/connectors/rovo.js';
+import { JIRA_SCOPES, RovoJiraConnector, ROVO_URL } from '../core/connectors/rovo.js';
 import { AuditLog } from '../core/executor.js';
 import { Session } from '../core/session.js';
 import { connectRemoteMcp } from './remote.js';
@@ -11,6 +11,7 @@ import { connectRemoteMcp } from './remote.js';
  */
 const client = await connectRemoteMcp({
   url: ROVO_URL,
+  scopes: JIRA_SCOPES,
   storeFile: path.resolve('data', 'rovo-oauth.json'),
   interactive: false,
 });

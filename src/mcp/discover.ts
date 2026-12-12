@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { JIRA_SCOPES } from '../core/connectors/rovo.js';
 import { connectRemoteMcp } from './remote.js';
 
 /**
@@ -15,6 +16,8 @@ const client = await connectRemoteMcp({
   url,
   storeFile: path.join(dataDir, `${name}-oauth.json`),
   log: (l) => console.log(l),
+  // The app uses this sign-in too, so it asks Atlassian for the same permissions as the app.
+  ...(name === 'rovo' ? { scopes: JIRA_SCOPES } : {}),
 });
 console.log(`Connected to ${client.getServerVersion()?.name ?? url}`);
 

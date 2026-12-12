@@ -1,4 +1,5 @@
 import { clip, debug, log } from './log.js';
+import { maskSecrets } from './secrets.js';
 
 /** The LLM proposes. Everything it returns is checked against the tool's own data afterwards. */
 export interface LlmCall {
@@ -46,7 +47,8 @@ export class OpenAiCompatGateway implements LlmGateway {
     }
   }
 
-  private async send({ system, user, effort, timeoutMs, images }: LlmCall): Promise<unknown> {
+  private async send({ system, user: said, effort, timeoutMs, images }: LlmCall): Promise<unknown> {
+    const user = maskSecrets(said);
     const res = await (this.cfg.fetchFn ?? fetch)(`${this.cfg.baseUrl.replace(/\/$/, '')}/chat/completions`, {
       method: 'POST',
       signal: AbortSignal.timeout(timeoutMs ?? this.cfg.timeoutMs ?? 20_000),

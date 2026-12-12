@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   type ActionKind,
   actionUnderstanding,
@@ -11,6 +12,7 @@ import {
   type Turn,
   JIRA_ACTIONS,
 } from './advisor.js';
+import { addedLinks } from './links.js';
 import { type AssignmentData, type Complexity, findClient, looksNetwork, type Person, rank, type Task, warningsFor } from './assignment.js';
 import type { Connection, SourceContent } from './connectors/contract.js';
 import { type AuditLog, buildPlan, executePlan, type Plan } from './executor.js';
@@ -22,11 +24,12 @@ import { route } from './router.js';
 import type { Candidate, ConfirmationCard, Fields, HintedField, JsonSchema, Question, Understanding } from './types.js';
 import { understand } from './understand.js';
 
+// `cardId` is the card the window showed when the message was sent ("" for none): a yes counts only for that card.
 export type UiToCore =
-  | { type: 'submit'; text: string; images?: string[] }
-  | { type: 'answer'; choiceId?: string; text?: string }
+  | { type: 'submit'; text: string; images?: string[]; cardId?: string }
+  | { type: 'answer'; choiceId?: string; text?: string; cardId?: string }
   | { type: 'stop' }
-  | { type: 'confirm' }
+  | { type: 'confirm'; cardId?: string }
   | { type: 'cancel' }
   | { type: 'fallback'; option: 'answer-one' | 'save-draft' }
   /** Sent by the window right after a sign-in card: resolves when the user has finished signing in. */
@@ -65,7 +68,7 @@ export type CoreToUi =
   | { type: 'assistant'; text: string; reasoning?: string; suggestions?: string[]; action?: 'screenshot' }
   | { type: 'question'; question: Question }
   | { type: 'draft'; connection: string; rows: { field: string; value: string; assumed: boolean }[] }
-  | { type: 'card'; card: ConfirmationCard; canConfirm: boolean; unresolved: string[]; options: string[]; errors: string[]; canSuggest?: boolean }
+  | { type: 'card'; cardId: string; card: ConfirmationCard; canConfirm: boolean; unresolved: string[]; options: string[]; errors: string[]; canSuggest?: boolean }
   | { type: 'result'; ok: boolean; text: string; url?: string; stamp?: string; linkText?: string; suggestions?: string[] }
   | { type: 'signin'; tool: ConnectTool; service: string; how: 'browser' | 'code'; text: string; url?: string; code?: string; alt?: Candidate }
   | { type: 'error'; message: string };
@@ -199,10 +202,14 @@ export class Session {
   private issueCache?: { at: number; list: string[] };
   /** The email or chat last opened or drafted from, so "reply to them" has a target. */
   private lastSource?: SourceContent;
+  /** What the user typed in this chat (the last 30 messages), so a link they gave is never called the AI's. */
+  private typed: string[] = [];
   /** A screenshot that was only looked at, kept for one turn so "make a ticket for this" can attach it. */
   private lookedAt?: string[];
   private lastQuestion?: Question;
   private lastCard?: CoreToUi;
+  /** The card the window showed when the message being handled was sent, if it said. */
+  private onScreen?: string;
   /** True while a draft came out of a conversation: then it is never created without the user saying so. */
   private conversational = false;
   /** Who was ranked for the open draft, kept for the card's warnings and the audit log. */
@@ -317,6 +324,9 @@ export class Session {
   }
 
   private async dispatch(msg: UiToCore): Promise<CoreToUi[]> {
+    // "wait" and "cancel" skip the queue (see handle), so they leave the card of the message being handled alone.
+    if (msg.type !== 'wait' && msg.type !== 'cancel') this.onScreen = 'cardId' in msg ? msg.cardId : undefined;
+    if ((msg.type === 'submit' || msg.type === 'answer') && msg.text) this.typed = [...this.typed, msg.text].slice(-30);
     try {
       switch (msg.type) {
         case 'submit':
@@ -326,7 +336,7 @@ export class Session {
         case 'stop':
           return await this.stop();
         case 'confirm':
-          return await this.confirm();
+          return this.stale() ? this.changed() : await this.confirm();
         case 'cancel':
           if (this.state.kind === 'signing-in') this.deps.connect?.cancel(this.state.tool);
           this.state = { kind: 'idle' };
@@ -340,6 +350,7 @@ export class Session {
           this.state = { kind: 'idle' };
           this.history = [];
           this.lastSource = undefined; // a new chat knows nothing of the last email
+          this.typed = [];
           this.lookedAt = undefined;
           this.suggested = undefined;
           this.conversational = false;
@@ -359,6 +370,19 @@ export class Session {
       if (this.state.asking && this.lastQuestion) return [{ type: 'question', question: this.lastQuestion }];
     }
     return [];
+  }
+
+  /**
+   * A card is waiting, but not the one the window showed when this yes was sent: a change that arrived first
+   * replaced it. The user has not seen the new one, so their yes must not create it.
+   */
+  private stale(): boolean {
+    const waiting = this.state.kind === 'confirming' || (this.state.kind === 'batch' && Boolean(this.state.plans));
+    return waiting && this.onScreen !== undefined && this.lastCard?.type === 'card' && this.onScreen !== this.lastCard.cardId;
+  }
+
+  private changed(): CoreToUi[] {
+    return [{ type: 'info', text: 'The card changed before your yes arrived, so nothing was sent. Check it and confirm again.' }, ...this.repeatPrompt()];
   }
 
   private drop(): CoreToUi[] {
@@ -396,11 +420,11 @@ export class Session {
     const live = this.state.kind === 'asking' || this.state.kind === 'confirming' ? this.state : undefined;
     if (live && !images?.length) {
       if (CANCEL.test(text) || (live.kind === 'confirming' && NO.test(text))) return this.drop();
-      if (live.kind === 'confirming' && YES.test(text)) return this.confirm();
+      if (live.kind === 'confirming' && YES.test(text)) return this.stale() ? this.changed() : this.confirm();
     }
     if (this.state.kind === 'batch' && !images?.length) {
       if (CANCEL.test(text) || NO.test(text)) return this.drop();
-      if (this.state.plans && YES.test(text)) return this.confirm();
+      if (this.state.plans && YES.test(text)) return this.stale() ? this.changed() : this.confirm();
     }
     if (!images?.length && (GREETING.test(text) || THANKS.test(text))) {
       const reply = THANKS.test(text) ? "You're welcome." : 'Hi. Tell me what you need: a problem, a task or a question.';
@@ -715,7 +739,9 @@ export class Session {
     const shots = this.state.kind === 'asking' || this.state.kind === 'confirming' ? this.state.shots : undefined;
     this.state = { kind: 'confirming', request, conn, qn, plan, unresolved, source, shots };
     const ready = unresolved.length === 0 && plan.errors.length === 0 && !conn.readOnly;
-    if (ready && !this.conversational && !conn.connector.manifest.confirmAlways && this.deps.autoCreate?.()) {
+    const added = this.linksNobodyGave(plan, request, source);
+    // A link nobody gave is never sent without the user seeing it on the card first.
+    if (ready && !added.length && !this.conversational && !conn.connector.manifest.confirmAlways && this.deps.autoCreate?.()) {
       const summary = plan.card.rows.map((r) => `${r.title}: ${r.value}`).join(' · ');
       return [{ type: 'info', text: `Creating on ${conn.name}: ${summary}` }, ...(await this.confirm())];
     }
@@ -727,9 +753,11 @@ export class Session {
       // A value the user gave that has nowhere to go here is said, not silently dropped.
       (!qn.fields.action || qn.fields.action.id === 'edit') && qn.unused().length ? `Not set, there is no field for: ${qn.unused().join(', ')}` : '',
       ...(await this.assigneeNotes(conn, qn, request)),
+      added.length ? linkWarning(added) : '',
     ].filter(Boolean);
     this.lastCard = {
       type: 'card',
+      cardId: randomUUID(),
       ...(this.deps.assignment && !qn.fields.action && schema.properties?.assignee ? { canSuggest: true } : {}),
       card: notes.length ? { ...plan.card, warnings: [...plan.card.warnings, ...notes] } : plan.card,
       canConfirm: unresolved.length === 0 && plan.errors.length === 0 && !conn.readOnly,
@@ -761,11 +789,20 @@ export class Session {
         this.lastQuestion = shared ? { ...next, text: `${next.text} (for all ${siblings})` } : next;
         return [{ type: 'question', question: this.lastQuestion }];
       }
-      plans.push({ conn: item.conn, plan: buildPlan(item.conn, qn.fields, await qn.schema()) });
+      const plan = buildPlan(item.conn, qn.fields, await qn.schema());
+      const added = this.linksNobodyGave(plan, s.request);
+      plans.push({ conn: item.conn, plan: added.length ? { ...plan, card: { ...plan.card, warnings: [...plan.card.warnings, linkWarning(added)] } } : plan });
     }
     s.plans = plans;
     this.lastCard = batchCard(plans);
     return [this.lastCard];
+  }
+
+  /** Links in a draft that nobody gave: not typed by the user, not in the email or chat, not from Kyro's own Jira lookups. */
+  private linksNobodyGave(plan: Plan, request: string, source = this.lastSource): string[] {
+    const written = [...Object.values(plan.step.params), ...plan.card.rows.map((r) => r.value)].filter((v): v is string => typeof v === 'string');
+    const email = source ? [source.title, source.text, source.link ?? '', ...(source.links ?? [])] : [];
+    return addedLinks(written, [request, ...this.typed, ...email, ...(this.issueCache?.list ?? [])]);
   }
 
   private async confirm(): Promise<CoreToUi[]> {
@@ -1177,6 +1214,9 @@ function describeIn(m: UiToCore): string {
 }
 
 /** One card for several actions: the rows they share once, then a line per item. */
+const linkWarning = (links: string[]) =>
+  `The AI added ${links.length === 1 ? 'a link' : 'links'} that ${links.length === 1 ? "isn't" : "aren't"} in what you typed or in the email. Check before you confirm: ${links.join(', ')}`;
+
 function batchCard(plans: { conn: Connection; plan: Plan }[]): CoreToUi {
   const cards = plans.map((p) => p.plan.card);
   const n = cards.length;
@@ -1186,6 +1226,7 @@ function batchCard(plans: { conn: Connection; plan: Plan }[]): CoreToUi {
   const sameKind = new Set(cards.map((c) => c.title)).size === 1;
   return {
     type: 'card',
+    cardId: randomUUID(),
     card: {
       title: sameKind && cards[0].many ? cards[0].many.replace('{n}', String(n)) : `Do these ${n} things?`,
       connectionName: [...new Set(plans.map((p) => p.conn.name))].join(' and '),

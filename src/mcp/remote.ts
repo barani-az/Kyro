@@ -5,12 +5,13 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
+import { discoverOAuthServerInfo, UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import type {
   OAuthClientInformationMixed,
   OAuthClientMetadata,
   OAuthTokens,
 } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { privateDir, privateFile } from '../core/private.js';
 
 interface Stored {
   clientInformation?: OAuthClientInformationMixed;
@@ -64,9 +65,10 @@ export class FileOAuthProvider implements OAuthClientProvider {
     }
   }
   private save(data: Stored) {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    privateDir(path.dirname(this.file));
     const text = JSON.stringify(data);
     fs.writeFileSync(this.file, this.cipher ? JSON.stringify({ enc: this.cipher.encrypt(text).toString('base64') }) : text, { mode: 0o600 });
+    privateFile(this.file); // the mode above only applies to a new file
   }
   private write(patch: Partial<Stored>) {
     if (!this.cipher && this.file_()?.enc) throw new Error(`The saved sign-in is encrypted by the app. Sign in from the app, or delete ${this.file}.`);
@@ -126,6 +128,47 @@ export function isSafeToOpen(address: string): boolean {
   try {
     const url = new URL(address);
     return url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ask for fewer permissions than the server offers. With no scope in the server's sign-in challenge, the sign-in
+ * library asks for everything its metadata lists (scopes_supported); this trims that list to `scopes`.
+ */
+export function narrowScopes(scopes: string[], f: typeof fetch = fetch): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const res = await f(input, init);
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (!res.ok || !new URL(url).pathname.startsWith('/.well-known/oauth-protected-resource')) return res;
+    const meta = (await res.json()) as { scopes_supported?: unknown };
+    if (Array.isArray(meta.scopes_supported)) meta.scopes_supported = meta.scopes_supported.filter((s) => scopes.includes(s));
+    return new Response(JSON.stringify(meta), { status: res.status, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+}
+
+/**
+ * Cancel the saved sign-in with the service itself (OAuth token revocation, RFC 7009), so a copy of the tokens
+ * stops working too. True when the service confirmed it; false when it offers no way to cancel, nothing is saved,
+ * or the request failed. The caller deletes the copy on this machine either way.
+ */
+export async function revokeSignIn(opts: { url: string; storeFile: string; cipher?: TokenCipher; fetchFn?: typeof fetch }): Promise<boolean> {
+  const saved = new FileOAuthProvider(opts.storeFile, '', () => undefined, opts.cipher);
+  const tokens = saved.tokens();
+  const clientId = saved.clientInformation()?.client_id;
+  if (!tokens?.access_token || !clientId) return false;
+  try {
+    const { authorizationServerMetadata: server } = await discoverOAuthServerInfo(new URL(opts.url), { fetchFn: opts.fetchFn });
+    // Only the OAuth form of the server's settings can name one; the OpenID form has no such field.
+    const endpoint = server && 'revocation_endpoint' in server ? server.revocation_endpoint : undefined;
+    if (!endpoint) return false;
+    // The refresh token first: cancelling it also ends the access tokens made from it.
+    const cancel = async (token: string, hint: string) =>
+      (await (opts.fetchFn ?? fetch)(endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token, token_type_hint: hint, client_id: clientId }) })).ok;
+    const refreshed = tokens.refresh_token ? await cancel(tokens.refresh_token, 'refresh_token') : true;
+    const accessed = await cancel(tokens.access_token, 'access_token');
+    return refreshed && accessed;
   } catch {
     return false;
   }
@@ -194,6 +237,8 @@ export interface RemoteOptions {
   signal?: AbortSignal;
   /** Encrypts the saved sign-in. */
   cipher?: TokenCipher;
+  /** Ask for only these permissions, out of all the server offers. */
+  scopes?: string[];
 }
 
 /**
@@ -219,7 +264,7 @@ export async function connectRemoteMcp(opts: RemoteOptions): Promise<Client> {
   provider = signIn;
   const make = () => ({
     client: new Client({ name: 'assistant', version: '0.0.1' }),
-    transport: new StreamableHTTPClientTransport(new URL(opts.url), { authProvider: signIn }),
+    transport: new StreamableHTTPClientTransport(new URL(opts.url), { authProvider: signIn, ...(opts.scopes ? { fetch: narrowScopes(opts.scopes) } : {}) }),
   });
 
   try {

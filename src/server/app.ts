@@ -2,14 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { type AssignmentData, loadAssignment } from '../core/assignment.js';
 import type { Connection } from '../core/connectors/contract.js';
-import { ROVO_URL, RovoJiraConnector } from '../core/connectors/rovo.js';
+import { JIRA_SCOPES, ROVO_URL, RovoJiraConnector } from '../core/connectors/rovo.js';
 import { AuditLog } from '../core/executor.js';
 import { gatewayFromEnv } from '../core/llm.js';
 import { configureLog, log } from '../core/log.js';
+import { privateDir } from '../core/private.js';
 import { Session } from '../core/session.js';
 import { connectMs365, followMs365Log } from '../mcp/ms365Server.js';
 import { createConnect } from './connect.js';
-import { connectRemoteMcp, type TokenCipher } from '../mcp/remote.js';
+import { connectRemoteMcp, revokeSignIn, type TokenCipher } from '../mcp/remote.js';
 
 export interface AppOptions {
   /** Where sign-in, audit and other local data live. */
@@ -30,13 +31,14 @@ export type App = Awaited<ReturnType<typeof createApp>>;
  */
 export async function createApp(env: NodeJS.ProcessEnv, opts: AppOptions) {
   configureLog(env.LOG);
+  privateDir(opts.dataDir); // sign-ins, the audit log and settings: only this user may open the folder
   log('app', `starting (data in ${opts.dataDir})`);
   const connections: Connection[] = [];
   const rovoStore = path.join(opts.dataDir, 'rovo-oauth.json');
 
   /** Connect to Atlassian Rovo. Interactive opens the browser; otherwise a saved sign-in is required. */
   async function connectRovo(interactive: boolean, extra: { onUrl?: (url: string) => void; signal?: AbortSignal } = {}): Promise<Connection> {
-    const client = await connectRemoteMcp({ url: ROVO_URL, storeFile: rovoStore, interactive, cipher: opts.cipher, ...extra });
+    const client = await connectRemoteMcp({ url: ROVO_URL, storeFile: rovoStore, interactive, cipher: opts.cipher, scopes: JIRA_SCOPES, ...extra });
     return {
       id: 'rovo',
       name: 'Atlassian Rovo (live)',
@@ -80,7 +82,7 @@ export async function createApp(env: NodeJS.ProcessEnv, opts: AppOptions) {
     }
   }
 
-  const audit = new AuditLog(path.join(opts.dataDir, 'audit.jsonl'));
+  const audit = new AuditLog(path.join(opts.dataDir, 'audit.jsonl'), { keepDays: Number(env.AUDIT_KEEP_DAYS) > 0 ? Number(env.AUDIT_KEEP_DAYS) : undefined });
   const llm = gatewayFromEnv(env);
   const connect = createConnect({
     connections,
@@ -88,6 +90,8 @@ export async function createApp(env: NodeJS.ProcessEnv, opts: AppOptions) {
     ms365: ({ work, deviceCode }) => connectMs365(root, ms365Env(work), { deviceCode, log: say('ms365-server') }),
     log: say('connect'),
     ms365Browser: Boolean(env.M365_CLIENT_ID),
+    // Atlassian can cancel a sign-in; Microsoft has no way to cancel one app's sign-in, so its server only clears its own copy.
+    revoke: async (tool) => (tool === 'jira' && fs.existsSync(rovoStore) ? revokeSignIn({ url: ROVO_URL, storeFile: rovoStore, cipher: opts.cipher }) : false),
     remember: (tool, settings) => {
       if (tool === 'jira') {
         if (!settings) fs.rmSync(rovoStore, { force: true }); // signing out of Jira forgets its tokens

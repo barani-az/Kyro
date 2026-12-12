@@ -1,6 +1,7 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Candidate, ExecResult, JsonSchema, PlanStep } from '../types.js';
 import { mcpFailure, timed } from '../log.js';
+import { retryRateLimited } from '../retry.js';
 import type { Connector, IssueSummary, SourceFile } from './contract.js';
 
 /**
@@ -12,6 +13,12 @@ import type { Connector, IssueSummary, SourceFile } from './contract.js';
 
 /** `?tools=all` exposes the full flat tool list; without it Atlassian serves a different, grouped set. */
 export const ROVO_URL = 'https://mcp.atlassian.com/v2/mcp?tools=all';
+
+/**
+ * What the sign-in asks Atlassian for: who you are, staying signed in, and reading, searching and changing Jira.
+ * Atlassian offers far more (deleting, Confluence, Bitbucket, Trello and others); Kyro uses none of it.
+ */
+export const JIRA_SCOPES = ['read:me', 'read:account', 'offline_access', 'read:jira:agent-interface', 'write:jira:agent-interface', 'search:jira:agent-interface'];
 
 const SKIPPED = new Set(['project', 'issuetype', 'reporter', 'attachment', 'issuelinks', 'issuerestriction']);
 /** Optional fields we know how to ask about; any other optional field is left alone. */
@@ -101,7 +108,11 @@ export class RovoJiraConnector implements Connector {
 
   constructor(private client: Client, private opts: { cloudId?: string; fetch?: typeof fetch } = {}) {}
 
-  private async call(name: string, args: Record<string, unknown> = {}): Promise<any> {
+  private call(name: string, args: Record<string, unknown> = {}): Promise<any> {
+    return retryRateLimited(() => this.callOnce(name, args));
+  }
+
+  private async callOnce(name: string, args: Record<string, unknown>): Promise<any> {
     const res = await timed('rovo', name, () => this.client.callTool({ name, arguments: args }), { args, failed: mcpFailure });
     const text = ((res.content as { type: string; text?: string }[]) ?? [])
       .filter((c) => c.type === 'text')
