@@ -12,6 +12,7 @@ import {
   type Turn,
   JIRA_ACTIONS,
 } from './advisor.js';
+import { addedLinks } from './links.js';
 import { type AssignmentData, type Complexity, findClient, looksNetwork, type Person, rank, type Task, warningsFor } from './assignment.js';
 import type { Connection, SourceContent } from './connectors/contract.js';
 import { type AuditLog, buildPlan, executePlan, type Plan } from './executor.js';
@@ -201,6 +202,8 @@ export class Session {
   private issueCache?: { at: number; list: string[] };
   /** The email or chat last opened or drafted from, so "reply to them" has a target. */
   private lastSource?: SourceContent;
+  /** What the user typed in this chat (the last 30 messages), so a link they gave is never called the AI's. */
+  private typed: string[] = [];
   /** A screenshot that was only looked at, kept for one turn so "make a ticket for this" can attach it. */
   private lookedAt?: string[];
   private lastQuestion?: Question;
@@ -323,6 +326,7 @@ export class Session {
   private async dispatch(msg: UiToCore): Promise<CoreToUi[]> {
     // "wait" and "cancel" skip the queue (see handle), so they leave the card of the message being handled alone.
     if (msg.type !== 'wait' && msg.type !== 'cancel') this.onScreen = 'cardId' in msg ? msg.cardId : undefined;
+    if ((msg.type === 'submit' || msg.type === 'answer') && msg.text) this.typed = [...this.typed, msg.text].slice(-30);
     try {
       switch (msg.type) {
         case 'submit':
@@ -346,6 +350,7 @@ export class Session {
           this.state = { kind: 'idle' };
           this.history = [];
           this.lastSource = undefined; // a new chat knows nothing of the last email
+          this.typed = [];
           this.lookedAt = undefined;
           this.suggested = undefined;
           this.conversational = false;
@@ -734,7 +739,9 @@ export class Session {
     const shots = this.state.kind === 'asking' || this.state.kind === 'confirming' ? this.state.shots : undefined;
     this.state = { kind: 'confirming', request, conn, qn, plan, unresolved, source, shots };
     const ready = unresolved.length === 0 && plan.errors.length === 0 && !conn.readOnly;
-    if (ready && !this.conversational && !conn.connector.manifest.confirmAlways && this.deps.autoCreate?.()) {
+    const added = this.linksNobodyGave(plan, request, source);
+    // A link nobody gave is never sent without the user seeing it on the card first.
+    if (ready && !added.length && !this.conversational && !conn.connector.manifest.confirmAlways && this.deps.autoCreate?.()) {
       const summary = plan.card.rows.map((r) => `${r.title}: ${r.value}`).join(' · ');
       return [{ type: 'info', text: `Creating on ${conn.name}: ${summary}` }, ...(await this.confirm())];
     }
@@ -746,6 +753,7 @@ export class Session {
       // A value the user gave that has nowhere to go here is said, not silently dropped.
       (!qn.fields.action || qn.fields.action.id === 'edit') && qn.unused().length ? `Not set, there is no field for: ${qn.unused().join(', ')}` : '',
       ...(await this.assigneeNotes(conn, qn, request)),
+      added.length ? linkWarning(added) : '',
     ].filter(Boolean);
     this.lastCard = {
       type: 'card',
@@ -781,11 +789,20 @@ export class Session {
         this.lastQuestion = shared ? { ...next, text: `${next.text} (for all ${siblings})` } : next;
         return [{ type: 'question', question: this.lastQuestion }];
       }
-      plans.push({ conn: item.conn, plan: buildPlan(item.conn, qn.fields, await qn.schema()) });
+      const plan = buildPlan(item.conn, qn.fields, await qn.schema());
+      const added = this.linksNobodyGave(plan, s.request);
+      plans.push({ conn: item.conn, plan: added.length ? { ...plan, card: { ...plan.card, warnings: [...plan.card.warnings, linkWarning(added)] } } : plan });
     }
     s.plans = plans;
     this.lastCard = batchCard(plans);
     return [this.lastCard];
+  }
+
+  /** Links in a draft that nobody gave: not typed by the user, not in the email or chat, not from Kyro's own Jira lookups. */
+  private linksNobodyGave(plan: Plan, request: string, source = this.lastSource): string[] {
+    const written = [...Object.values(plan.step.params), ...plan.card.rows.map((r) => r.value)].filter((v): v is string => typeof v === 'string');
+    const email = source ? [source.title, source.text, source.link ?? '', ...(source.links ?? [])] : [];
+    return addedLinks(written, [request, ...this.typed, ...email, ...(this.issueCache?.list ?? [])]);
   }
 
   private async confirm(): Promise<CoreToUi[]> {
@@ -1197,6 +1214,9 @@ function describeIn(m: UiToCore): string {
 }
 
 /** One card for several actions: the rows they share once, then a line per item. */
+const linkWarning = (links: string[]) =>
+  `The AI added ${links.length === 1 ? 'a link' : 'links'} that ${links.length === 1 ? "isn't" : "aren't"} in what you typed or in the email. Check before you confirm: ${links.join(', ')}`;
+
 function batchCard(plans: { conn: Connection; plan: Plan }[]): CoreToUi {
   const cards = plans.map((p) => p.plan.card);
   const n = cards.length;

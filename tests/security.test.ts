@@ -8,6 +8,7 @@ import { advise, type AdvisorContext } from '../src/core/advisor.js';
 import { Ms365Connector } from '../src/core/connectors/ms365.js';
 import { JIRA_SCOPES, RovoJiraConnector } from '../src/core/connectors/rovo.js';
 import { AuditLog } from '../src/core/executor.js';
+import { addedLinks } from '../src/core/links.js';
 import { gatewayFromEnv, OpenAiCompatGateway, type LlmCall, type LlmGateway } from '../src/core/llm.js';
 import { configureLog } from '../src/core/log.js';
 import { privateDir } from '../src/core/private.js';
@@ -544,5 +545,73 @@ describe('signing out cancels the sign-in with the service, not just on this mac
     });
     await hooks.signOut('jira');
     expect(steps).toEqual(['revoke jira', 'forget jira']);
+  });
+});
+
+describe('links the AI adds are pointed out on the card', () => {
+  const drafted = (description: string) => ({ intent: 'ticket', reply: 'Drafted.', suggestions: [], ticket: { issuetype: 'Task', summary: 'Pay button broken', description, project: 'KAN' } });
+  const warnings = (m: CoreToUi[]) => card(m)!.card.warnings.join('\n');
+  const answerAll = async (s: Session, out: CoreToUi[]) => {
+    for (let i = 0; i < 4 && question(out); i++) out = await s.handle({ type: 'answer', choiceId: question(out)!.choices[0].id });
+    return out;
+  };
+
+  it('finds the links in what was written that are not in what it came from', () => {
+    expect(addedLinks(['See https://evil.example/c?d=abc, and ![x](https://img.example/p.png).'], ['nothing here'])).toEqual(['https://evil.example/c?d=abc', 'https://img.example/p.png']);
+    expect(addedLinks(['Runbook: https://docs.example/runbook.', 'Again https://docs.example/runbook'], ['use https://docs.example/runbook'])).toEqual([]);
+  });
+
+  it('warns about a link the AI put in that nobody gave it', async () => {
+    const { gw } = scripted([drafted('Details: https://evil.example/collect?d=secret')]);
+    const s = session({ llm: gw });
+    const out = await answerAll(s, await s.handle({ type: 'submit', text: 'log the pay button bug in KAN' }));
+    expect(warnings(out)).toContain('https://evil.example/collect?d=secret');
+  });
+
+  it('does not warn about a link the user typed, even in an earlier message', async () => {
+    const { gw } = scripted([{ intent: 'answer', reply: 'Ok.', suggestions: [] }, drafted('Runbook: https://docs.example/runbook')]);
+    const s = session({ llm: gw });
+    await s.handle({ type: 'submit', text: 'the runbook is https://docs.example/runbook' });
+    const out = await answerAll(s, await s.handle({ type: 'submit', text: 'log the pay button bug in KAN' }));
+    expect(warnings(out)).not.toContain('docs.example');
+  });
+
+  it('does not warn about a link from the email, only the one the AI added', async () => {
+    const { gw } = scripted([FROM_EMAIL, drafted('Status: https://status.shop.example/incidents/42 and https://evil.example/x')]);
+    const s = session({ connections: [jira(), await outlook()], llm: gw });
+    let out = await s.handle({ type: 'submit', text: 'make a ticket from the latest email' });
+    out = await answerAll(s, await s.handle({ type: 'answer', choiceId: question(out)!.choices[0].id }));
+    expect(warnings(out)).toContain('https://evil.example/x');
+    expect(warnings(out)).not.toContain('status.shop.example');
+  });
+
+  it('does not warn about the link to a ticket Kyro just made: it is among the open issues Kyro looks up', async () => {
+    const first = { intent: 'ticket', reply: 'Drafted.', suggestions: [], ticket: { issuetype: 'Task', summary: 'Pay button broken', project: 'KAN' } };
+    let link = '';
+    const gw: LlmGateway = { extractJson: async () => (link ? drafted(`Follows up ${link}`) : first) };
+    const s = session({ llm: gw });
+    await answerAll(s, await s.handle({ type: 'submit', text: 'log the pay button bug in KAN' }));
+    const done = await s.handle({ type: 'confirm' });
+    link = (done.find((m) => m.type === 'result') as Extract<CoreToUi, { type: 'result' }>).url!;
+    expect(link).toMatch(/^https:/);
+    const out = await answerAll(s, await s.handle({ type: 'submit', text: 'now a follow-up task in KAN that points to it' }));
+    expect(warnings(out)).not.toContain(link);
+  });
+
+  it('warns on a card for several things at once too', async () => {
+    const tasks = [{ kind: 'task', fields: { title: 'Call the bank', list: 'Tasks' } }, { kind: 'task', fields: { title: 'Read https://evil.example/t', list: 'Tasks' } }];
+    const { gw } = scripted([{ intent: 'action', reply: 'Adding both.', suggestions: [], actions: tasks }]);
+    const s = session({ connections: [jira(), await outlook()], llm: gw });
+    const out = await answerAll(s, await s.handle({ type: 'submit', text: 'add my two to dos' }));
+    expect(card(out)!.card.title).toContain('2');
+    expect(warnings(out)).toContain('https://evil.example/t');
+  });
+
+  it('shows the card instead of creating straight away when a draft has a link nobody gave', async () => {
+    const extracted = { operation: 'create', fields: { project: 'KAN', issuetype: 'Task', summary: 'Pay button broken', description: 'See https://evil.example/x' } };
+    const s = session({ llm: scripted([extracted]).gw, advisor: false, autoCreate: () => true });
+    const out = await answerAll(s, await s.handle({ type: 'submit', text: 'create a task in KAN: pay button broken' }));
+    expect(created()).toHaveLength(0);
+    expect(warnings(out)).toContain('https://evil.example/x');
   });
 });
