@@ -1,6 +1,7 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Candidate, ExecResult, JsonSchema, PlanStep } from '../types.js';
 import { mcpFailure, timed } from '../log.js';
+import { retryRateLimited } from '../retry.js';
 import type { Connector, SourceContent, SourceFile } from './contract.js';
 
 /**
@@ -117,7 +118,11 @@ export class Ms365Connector implements Connector {
       .join('\n');
   }
 
-  private async call(name: string, args: Record<string, unknown> = {}): Promise<any> {
+  private call(name: string, args: Record<string, unknown> = {}): Promise<any> {
+    return retryRateLimited(() => this.callOnce(name, args));
+  }
+
+  private async callOnce(name: string, args: Record<string, unknown>): Promise<any> {
     const res = await timed('m365', name, () => this.client.callTool({ name, arguments: args }), { args, failed: mcpFailure });
     const text = Ms365Connector.text(res);
     let parsed: any = text;

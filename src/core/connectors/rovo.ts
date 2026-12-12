@@ -1,6 +1,7 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Candidate, ExecResult, JsonSchema, PlanStep } from '../types.js';
 import { mcpFailure, timed } from '../log.js';
+import { retryRateLimited } from '../retry.js';
 import type { Connector, IssueSummary, SourceFile } from './contract.js';
 
 /**
@@ -101,7 +102,11 @@ export class RovoJiraConnector implements Connector {
 
   constructor(private client: Client, private opts: { cloudId?: string; fetch?: typeof fetch } = {}) {}
 
-  private async call(name: string, args: Record<string, unknown> = {}): Promise<any> {
+  private call(name: string, args: Record<string, unknown> = {}): Promise<any> {
+    return retryRateLimited(() => this.callOnce(name, args));
+  }
+
+  private async callOnce(name: string, args: Record<string, unknown>): Promise<any> {
     const res = await timed('rovo', name, () => this.client.callTool({ name, arguments: args }), { args, failed: mcpFailure });
     const text = ((res.content as { type: string; text?: string }[]) ?? [])
       .filter((c) => c.type === 'text')

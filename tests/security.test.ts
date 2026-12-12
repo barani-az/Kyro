@@ -11,6 +11,7 @@ import { AuditLog } from '../src/core/executor.js';
 import { gatewayFromEnv, maskSecrets, OpenAiCompatGateway, type LlmCall, type LlmGateway } from '../src/core/llm.js';
 import { configureLog } from '../src/core/log.js';
 import { privateDir } from '../src/core/private.js';
+import { retryRateLimited } from '../src/core/retry.js';
 import { Session, type CoreToUi, type SessionDeps } from '../src/core/session.js';
 import { ms365Command } from '../src/mcp/ms365Server.js';
 import { codeFromCallback, FileOAuthProvider, isSafeToOpen } from '../src/mcp/remote.js';
@@ -371,5 +372,50 @@ describe('secrets never reach the AI', () => {
     await gw.extractJson({ system: 'Reply in JSON.', user: 'Login broken, the key is AIza' + 'SyA1234567890abcdefghijklmnopqrstuv' });
     expect(body).toContain('Login broken');
     expect(body).not.toContain('AIzaSyA1234567890');
+  });
+});
+
+describe('when a service says "too many requests"', () => {
+  const tooMany = () => new Error('Microsoft Graph API error: 429 Too Many Requests - slow down');
+
+  it('waits and tries again, longer each time', async () => {
+    const waits: number[] = [];
+    let n = 0;
+    const r = await retryRateLimited(async () => {
+      if (n++ < 2) throw tooMany();
+      return 'ok';
+    }, async (ms) => void waits.push(ms));
+    expect(r).toBe('ok');
+    expect(waits).toEqual([1000, 2000]);
+  });
+
+  it('gives up after three waits and passes the error on', async () => {
+    const waits: number[] = [];
+    await expect(retryRateLimited(async () => { throw tooMany(); }, async (ms) => void waits.push(ms))).rejects.toThrow(/429/);
+    expect(waits).toEqual([1000, 2000, 4000]);
+  });
+
+  it('never repeats any other failure, so a write is not sent twice', async () => {
+    let n = 0;
+    await expect(retryRateLimited(async () => { n++; throw new Error('Jira said no: 500'); }, async () => undefined)).rejects.toThrow(/Jira said no/);
+    expect(n).toBe(1);
+  });
+
+  it('is used by the Jira and Microsoft 365 connections', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const make of [(c: any) => new RovoJiraConnector(c, { cloudId: 'c1' }), (c: any) => new Ms365Connector(c, { work: true })]) {
+        let n = 0;
+        const client = {
+          callTool: async () => (n++ === 0 ? { isError: true, content: [{ type: 'text', text: 'Rate limit exceeded (429)' }] } : { content: [{ type: 'text', text: '{"value":[]}' }] }),
+        } as any;
+        const lookup = make(client).lookup('person', 'priya').catch((e: Error) => e);
+        await vi.advanceTimersByTimeAsync(1000);
+        await lookup;
+        expect(n).toBeGreaterThanOrEqual(2);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
