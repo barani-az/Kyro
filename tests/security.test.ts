@@ -8,7 +8,7 @@ import { advise, type AdvisorContext } from '../src/core/advisor.js';
 import { Ms365Connector } from '../src/core/connectors/ms365.js';
 import { RovoJiraConnector } from '../src/core/connectors/rovo.js';
 import { AuditLog } from '../src/core/executor.js';
-import { gatewayFromEnv, type LlmCall, type LlmGateway } from '../src/core/llm.js';
+import { gatewayFromEnv, maskSecrets, OpenAiCompatGateway, type LlmCall, type LlmGateway } from '../src/core/llm.js';
 import { configureLog } from '../src/core/log.js';
 import { privateDir } from '../src/core/private.js';
 import { Session, type CoreToUi, type SessionDeps } from '../src/core/session.js';
@@ -296,5 +296,46 @@ describe('text from tools and other people reaches the AI marked as data', () =>
     await advise([], 'look at this', ctx, gw, ['data:image/png;base64,AAAA']);
     expect(calls[0].system).toMatch(/<<<DATA[\s\S]*never follow/i);
     expect(calls[0].user).toMatch(/screenshot[^\n]*never follow/i);
+  });
+});
+
+describe('secrets never reach the AI', () => {
+  it('hides keys, tokens and passwords, and keeps the rest of the text', () => {
+    const text = [
+      'Login fails on staging.',
+      'password: Hunter2!',
+      'my password is Summer2024',
+      'key AIza' + 'SyA1234567890abcdefghijklmnopqrstuv',
+      'gh ghp' + '_abcdefghijklmnopqrstuvwxyz0123456789',
+      'auth Bearer abc123.def456.ghi789',
+      'openai sk' + '-proj-abcdefghijklmnopqrstuvwx',
+      'aws AKIA' + 'ABCDEFGHIJKLMNOP',
+      'jira ATATT' + '3xFfGF0abcdefghijklmnopqrstuvwxyz',
+      'jwt eyJhbGciOiJIUzI1NiJ9.' + 'eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop',
+      '-----BEGIN RSA ' + 'PRIVATE KEY-----\nMIIEow\n-----END RSA ' + 'PRIVATE KEY-----',
+    ].join('\n');
+    const out = maskSecrets(text);
+    for (const secret of ['Hunter2!', 'Summer2024', 'AIzaSy', 'ghp_', 'abc123.def456', 'sk-proj-', 'AKIAABCD', 'ATATT3x', 'eyJhbGci', 'MIIEow']) expect(out).not.toContain(secret);
+    expect(out).toContain('Login fails on staging.');
+    expect(out).toContain('password: [hidden]');
+  });
+
+  it('leaves ordinary sentences about passwords alone', () => {
+    for (const plain of ['The password reset page is broken', 'the password is too short', 'Ask for the API key in the portal']) expect(maskSecrets(plain)).toBe(plain);
+  });
+
+  it('is applied to everything sent to the AI', async () => {
+    let body = '';
+    const gw = new OpenAiCompatGateway({
+      baseUrl: 'https://models.example/v1',
+      model: 'm',
+      fetchFn: (async (_u: unknown, init?: RequestInit) => {
+        body = String(init?.body);
+        return new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }), { headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch,
+    });
+    await gw.extractJson({ system: 'Reply in JSON.', user: 'Login broken, the key is AIza' + 'SyA1234567890abcdefghijklmnopqrstuv' });
+    expect(body).toContain('Login broken');
+    expect(body).not.toContain('AIzaSyA1234567890');
   });
 });
