@@ -169,6 +169,7 @@ Some organisations need an admin to approve the app first. The IT request is wri
 | `M365_TIME_ZONE` | Time zone for meetings, for example `Asia/Kolkata`. The default is this machine's. |
 | `M365_CLIENT_ID` | Your own Microsoft Entra app registration. With it, sign-in goes through the browser instead of a code. |
 | `LOG` | `info` (default), `debug` (also prompts and tool calls) or `0` (off). |
+| `AUDIT_KEEP_DAYS` | How many days the audit log keeps (default 90). Older entries are dropped when the app starts. |
 
 `HOTKEY` (for example `HOTKEY=Control+Shift+K`) and `NO_GLASS=1` (turns off the frosted window) are
 currently read from the shell, not from `.env`, so set them on the command line:

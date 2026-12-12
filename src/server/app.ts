@@ -82,7 +82,7 @@ export async function createApp(env: NodeJS.ProcessEnv, opts: AppOptions) {
     }
   }
 
-  const audit = new AuditLog(path.join(opts.dataDir, 'audit.jsonl'));
+  const audit = new AuditLog(path.join(opts.dataDir, 'audit.jsonl'), { keepDays: Number(env.AUDIT_KEEP_DAYS) > 0 ? Number(env.AUDIT_KEEP_DAYS) : undefined });
   const llm = gatewayFromEnv(env);
   const connect = createConnect({
     connections,

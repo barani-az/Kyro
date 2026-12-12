@@ -4,6 +4,7 @@ import { Ajv } from 'ajv';
 import type { Connection } from './connectors/contract.js';
 import { log } from './log.js';
 import { privateDir, privateFile } from './private.js';
+import { maskDeep } from './secrets.js';
 import type { ConfirmationCard, ExecResult, Fields, JsonSchema, PlanStep } from './types.js';
 
 const ajv = new Ajv({ allErrors: true, strict: false });
@@ -68,14 +69,39 @@ export interface AuditEntry {
   suggestion?: { suggested: string[]; chosen: string };
 }
 
-/** Local log of every write: connection, request, approved plan and result. Never holds credentials; only this user can read it. */
+const DAY = 86_400_000;
+
+/**
+ * Local log of every write: connection, request, approved plan and result. Only this user can read it, secrets are
+ * hidden in it, and entries older than `keepDays` (90 by default) are dropped each time the app starts, because
+ * requests and email text should not be kept for ever.
+ */
 export class AuditLog {
-  constructor(private file: string) {
+  constructor(private file: string, opts: { keepDays?: number } = {}) {
     privateDir(path.dirname(file));
+    this.prune(opts.keepDays ?? 90);
     privateFile(file);
   }
+  /** Rewrites the file without entries older than `days` (and without damaged lines, which can't be dated). */
+  private prune(days: number) {
+    if (!fs.existsSync(this.file)) return;
+    const cutoff = Date.now() - days * DAY;
+    const lines = fs.readFileSync(this.file, 'utf8').split('\n').filter(Boolean);
+    const kept = lines.filter((l) => {
+      try {
+        return Date.parse((JSON.parse(l) as AuditEntry).at) >= cutoff;
+      } catch {
+        return false;
+      }
+    });
+    if (kept.length === lines.length) return;
+    const next = `${this.file}.tmp`;
+    fs.writeFileSync(next, kept.map((l) => `${l}\n`).join(''), { mode: 0o600 });
+    fs.renameSync(next, this.file); // a crash midway leaves the old file whole
+    log('audit', `dropped ${lines.length - kept.length} entries older than ${days} days`);
+  }
   write(entry: AuditEntry) {
-    fs.appendFileSync(this.file, JSON.stringify(entry) + '\n', { mode: 0o600 });
+    fs.appendFileSync(this.file, JSON.stringify(maskDeep(entry)) + '\n', { mode: 0o600 });
   }
   list(limit = 50): AuditEntry[] {
     if (!fs.existsSync(this.file)) return [];

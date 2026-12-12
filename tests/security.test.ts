@@ -8,10 +8,11 @@ import { advise, type AdvisorContext } from '../src/core/advisor.js';
 import { Ms365Connector } from '../src/core/connectors/ms365.js';
 import { JIRA_SCOPES, RovoJiraConnector } from '../src/core/connectors/rovo.js';
 import { AuditLog } from '../src/core/executor.js';
-import { gatewayFromEnv, maskSecrets, OpenAiCompatGateway, type LlmCall, type LlmGateway } from '../src/core/llm.js';
+import { gatewayFromEnv, OpenAiCompatGateway, type LlmCall, type LlmGateway } from '../src/core/llm.js';
 import { configureLog } from '../src/core/log.js';
 import { privateDir } from '../src/core/private.js';
 import { retryRateLimited } from '../src/core/retry.js';
+import { maskSecrets } from '../src/core/secrets.js';
 import { Session, type CoreToUi, type SessionDeps } from '../src/core/session.js';
 import { ms365Command } from '../src/mcp/ms365Server.js';
 import { codeFromCallback, FileOAuthProvider, isSafeToOpen, narrowScopes } from '../src/mcp/remote.js';
@@ -221,7 +222,7 @@ describe('what leaves, and what is written down', () => {
 
   it('still shows history when one line of the audit file is damaged', () => {
     const file = tmp('audit.jsonl');
-    const good = { at: '2026-12-08T00:00:00Z', connection: 'x', request: 'r', step: { connectionId: 'x', op: 'create', params: {} }, result: { ok: true, id: 'A-1', url: '' } };
+    const good = { at: new Date().toISOString(), connection: 'x', request: 'r', step: { connectionId: 'x', op: 'create', params: {} }, result: { ok: true, id: 'A-1', url: '' } };
     fs.writeFileSync(file, `${JSON.stringify(good)}\n{"at": half a line\n`);
     expect(new AuditLog(file).list()).toHaveLength(1);
   });
@@ -442,5 +443,44 @@ describe('the Jira sign-in asks only for what Kyro uses', () => {
   it('never asks Atlassian to delete, or for other products', () => {
     expect(JIRA_SCOPES.filter((s) => /delete|manage|confluence|bitbucket|trello|loom|jsm|goals|teams|assets/.test(s))).toEqual([]);
     expect(JIRA_SCOPES).toEqual(expect.arrayContaining(['offline_access', 'read:jira:agent-interface', 'write:jira:agent-interface', 'search:jira:agent-interface']));
+  });
+});
+
+describe('the audit log', () => {
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+  const entry = (at: string, request: string, params: Record<string, string> = {}) => ({
+    at,
+    connection: 'x',
+    request,
+    step: { connectionId: 'x', op: 'create' as const, params },
+    result: { ok: true as const, id: 'A-1', url: '' },
+  });
+  const seed = (...entries: ReturnType<typeof entry>[]) => {
+    const file = tmp('audit.jsonl');
+    fs.writeFileSync(file, entries.map((e) => JSON.stringify(e) + '\n').join(''));
+    return file;
+  };
+
+  it('forgets entries older than the days it keeps when the app starts', () => {
+    const file = seed(entry(daysAgo(40), 'stale-entry'), entry(daysAgo(10), 'recent-entry'));
+    expect(new AuditLog(file, { keepDays: 30 }).list().map((e) => e.request)).toEqual(['recent-entry']);
+    expect(fs.readFileSync(file, 'utf8')).not.toContain('stale-entry');
+  });
+
+  it('keeps 90 days unless told otherwise', () => {
+    const file = seed(entry(daysAgo(91), 'too-old'), entry(daysAgo(89), 'kept'));
+    expect(new AuditLog(file).list().map((e) => e.request)).toEqual(['kept']);
+  });
+
+  it('hides passwords and keys in what it writes, and stays readable', () => {
+    const file = tmp('audit.jsonl');
+    const log = new AuditLog(file);
+    log.write(entry(daysAgo(0), 'email Priya the wifi password: Hunter2!', { to: 'priya@example.com', body: 'Use ghp' + '_abcdefghijklmnopqrstuvwxyz0123456789 for the build' }));
+    const text = fs.readFileSync(file, 'utf8');
+    expect(text).not.toContain('Hunter2!');
+    expect(text).not.toContain('abcdefghijklmnopqrstuvwxyz0123456789');
+    const [saved] = log.list();
+    expect(saved.request).toBe('email Priya the wifi password: [hidden]');
+    expect(saved.step.params.to).toBe('priya@example.com');
   });
 });
