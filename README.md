@@ -89,12 +89,17 @@ confirmed once**, even across Jira and Microsoft 365. Each part reports its own 
 - **Screenshots are taken only when you press the button**, and go to the AI only when you send them.
 - **Text written by other people is passed to the AI as quoted data**, which it is told never to take
   orders from: emails, chats, Jira issue titles and project names, and text in screenshots.
-- **Passwords, keys and tokens are hidden** before anything is sent to the AI.
+- **Passwords, keys and tokens are hidden** before anything is sent to the AI, and in the audit log.
+- **A link the AI added on its own is pointed out on the card.** A link that isn't in what you typed,
+  in the email or in your Jira issues gets a warning, and such a draft is never created without the card.
 - **A yes counts only for the card you saw.** If the card changed before your yes arrived, nothing is
   sent and the new card is shown.
 - **Sign-in happens on the service's own page**, so Kyro never sees your password.
 - **Keys and tokens are never logged.** The audit log (`data/audit.jsonl`) stays on your machine, in a
-  folder only your user account can open.
+  folder only your user account can open, and forgets entries after 90 days (`AUDIT_KEEP_DAYS`).
+- **Signing out of Jira cancels the sign-in with Atlassian**, so a copy of it stops working too.
+  Microsoft offers no way to cancel one app's sign-in, so signing out of Microsoft 365 only removes it
+  from this machine; an administrator can end all of a user's sign-ins from Microsoft Entra.
 - **The Jira sign-in asks only for Jira permissions** (read, search and change issues). It asks for
   nothing that deletes, and nothing in Confluence, Bitbucket or other Atlassian products.
 
