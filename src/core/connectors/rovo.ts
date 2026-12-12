@@ -14,6 +14,12 @@ import type { Connector, IssueSummary, SourceFile } from './contract.js';
 /** `?tools=all` exposes the full flat tool list; without it Atlassian serves a different, grouped set. */
 export const ROVO_URL = 'https://mcp.atlassian.com/v2/mcp?tools=all';
 
+/**
+ * What the sign-in asks Atlassian for: who you are, staying signed in, and reading, searching and changing Jira.
+ * Atlassian offers far more (deleting, Confluence, Bitbucket, Trello and others); Kyro uses none of it.
+ */
+export const JIRA_SCOPES = ['read:me', 'read:account', 'offline_access', 'read:jira:agent-interface', 'write:jira:agent-interface', 'search:jira:agent-interface'];
+
 const SKIPPED = new Set(['project', 'issuetype', 'reporter', 'attachment', 'issuelinks', 'issuerestriction']);
 /** Optional fields we know how to ask about; any other optional field is left alone. */
 const SUPPORTED_OPTIONAL = new Set(['summary', 'description', 'priority', 'assignee', 'labels', 'components', 'duedate']);

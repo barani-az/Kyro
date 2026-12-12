@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { JIRA_SCOPES } from '../core/connectors/rovo.js';
 import { connectRemoteMcp } from './remote.js';
 
 /**
@@ -12,6 +13,7 @@ const client = await connectRemoteMcp({
   url: 'https://mcp.atlassian.com/v2/mcp?tools=all',
   storeFile: path.join(dataDir, 'rovo-oauth.json'),
   log: (l) => console.log(l),
+  scopes: JIRA_SCOPES,
 });
 
 async function call(name: string, args: Record<string, unknown> = {}) {

@@ -6,7 +6,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { advise, type AdvisorContext } from '../src/core/advisor.js';
 import { Ms365Connector } from '../src/core/connectors/ms365.js';
-import { RovoJiraConnector } from '../src/core/connectors/rovo.js';
+import { JIRA_SCOPES, RovoJiraConnector } from '../src/core/connectors/rovo.js';
 import { AuditLog } from '../src/core/executor.js';
 import { gatewayFromEnv, maskSecrets, OpenAiCompatGateway, type LlmCall, type LlmGateway } from '../src/core/llm.js';
 import { configureLog } from '../src/core/log.js';
@@ -14,7 +14,7 @@ import { privateDir } from '../src/core/private.js';
 import { retryRateLimited } from '../src/core/retry.js';
 import { Session, type CoreToUi, type SessionDeps } from '../src/core/session.js';
 import { ms365Command } from '../src/mcp/ms365Server.js';
-import { codeFromCallback, FileOAuthProvider, isSafeToOpen } from '../src/mcp/remote.js';
+import { codeFromCallback, FileOAuthProvider, isSafeToOpen, narrowScopes } from '../src/mcp/remote.js';
 import { refusal } from '../src/server/guard.js';
 import { createFakeMs365 } from './helpers/fakeMs365.js';
 import { createFakeRovo, type FakeRovo } from './helpers/fakeRovo.js';
@@ -417,5 +417,30 @@ describe('when a service says "too many requests"', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('the Jira sign-in asks only for what Kyro uses', () => {
+  const offered = {
+    resource: 'https://mcp.atlassian.com/v2/mcp',
+    scopes_supported: ['read:me', 'offline_access', 'write:jira:agent-interface', 'delete:jira:agent-interface', 'write:confluence:agent-interface'],
+  };
+  const server = (async () => new Response(JSON.stringify(offered), { headers: { 'content-type': 'application/json' } })) as typeof fetch;
+
+  it('narrows the permissions the server offers to the ones asked for', async () => {
+    const f = narrowScopes(['read:me', 'offline_access', 'write:jira:agent-interface'], server);
+    const res = await f('https://mcp.atlassian.com/.well-known/oauth-protected-resource/v2/mcp');
+    expect(((await res.json()) as typeof offered).scopes_supported).toEqual(['read:me', 'offline_access', 'write:jira:agent-interface']);
+  });
+
+  it('leaves every other request alone', async () => {
+    const f = narrowScopes(['read:me'], server);
+    const res = await f('https://mcp.atlassian.com/v2/mcp');
+    expect(((await res.json()) as typeof offered).scopes_supported).toHaveLength(5);
+  });
+
+  it('never asks Atlassian to delete, or for other products', () => {
+    expect(JIRA_SCOPES.filter((s) => /delete|manage|confluence|bitbucket|trello|loom|jsm|goals|teams|assets/.test(s))).toEqual([]);
+    expect(JIRA_SCOPES).toEqual(expect.arrayContaining(['offline_access', 'read:jira:agent-interface', 'write:jira:agent-interface', 'search:jira:agent-interface']));
   });
 });

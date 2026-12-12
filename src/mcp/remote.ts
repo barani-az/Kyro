@@ -133,6 +133,21 @@ export function isSafeToOpen(address: string): boolean {
   }
 }
 
+/**
+ * Ask for fewer permissions than the server offers. With no scope in the server's sign-in challenge, the sign-in
+ * library asks for everything its metadata lists (scopes_supported); this trims that list to `scopes`.
+ */
+export function narrowScopes(scopes: string[], f: typeof fetch = fetch): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const res = await f(input, init);
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (!res.ok || !new URL(url).pathname.startsWith('/.well-known/oauth-protected-resource')) return res;
+    const meta = (await res.json()) as { scopes_supported?: unknown };
+    if (Array.isArray(meta.scopes_supported)) meta.scopes_supported = meta.scopes_supported.filter((s) => scopes.includes(s));
+    return new Response(JSON.stringify(meta), { status: res.status, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+}
+
 /** Loopback listener that receives the OAuth redirect (http://127.0.0.1:<port>/callback). */
 function listenForCode(port: number, state: () => string | undefined): Promise<{ code: Promise<string>; close: () => void; abort: (e: Error) => void }> {
   return new Promise((resolve, reject) => {
@@ -196,6 +211,8 @@ export interface RemoteOptions {
   signal?: AbortSignal;
   /** Encrypts the saved sign-in. */
   cipher?: TokenCipher;
+  /** Ask for only these permissions, out of all the server offers. */
+  scopes?: string[];
 }
 
 /**
@@ -221,7 +238,7 @@ export async function connectRemoteMcp(opts: RemoteOptions): Promise<Client> {
   provider = signIn;
   const make = () => ({
     client: new Client({ name: 'assistant', version: '0.0.1' }),
-    transport: new StreamableHTTPClientTransport(new URL(opts.url), { authProvider: signIn }),
+    transport: new StreamableHTTPClientTransport(new URL(opts.url), { authProvider: signIn, ...(opts.scopes ? { fetch: narrowScopes(opts.scopes) } : {}) }),
   });
 
   try {

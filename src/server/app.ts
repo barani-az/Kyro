@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { type AssignmentData, loadAssignment } from '../core/assignment.js';
 import type { Connection } from '../core/connectors/contract.js';
-import { ROVO_URL, RovoJiraConnector } from '../core/connectors/rovo.js';
+import { JIRA_SCOPES, ROVO_URL, RovoJiraConnector } from '../core/connectors/rovo.js';
 import { AuditLog } from '../core/executor.js';
 import { gatewayFromEnv } from '../core/llm.js';
 import { configureLog, log } from '../core/log.js';
@@ -38,7 +38,7 @@ export async function createApp(env: NodeJS.ProcessEnv, opts: AppOptions) {
 
   /** Connect to Atlassian Rovo. Interactive opens the browser; otherwise a saved sign-in is required. */
   async function connectRovo(interactive: boolean, extra: { onUrl?: (url: string) => void; signal?: AbortSignal } = {}): Promise<Connection> {
-    const client = await connectRemoteMcp({ url: ROVO_URL, storeFile: rovoStore, interactive, cipher: opts.cipher, ...extra });
+    const client = await connectRemoteMcp({ url: ROVO_URL, storeFile: rovoStore, interactive, cipher: opts.cipher, scopes: JIRA_SCOPES, ...extra });
     return {
       id: 'rovo',
       name: 'Atlassian Rovo (live)',
