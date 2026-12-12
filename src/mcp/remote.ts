@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
+import { discoverOAuthServerInfo, UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import type {
   OAuthClientInformationMixed,
   OAuthClientMetadata,
@@ -146,6 +146,32 @@ export function narrowScopes(scopes: string[], f: typeof fetch = fetch): typeof 
     if (Array.isArray(meta.scopes_supported)) meta.scopes_supported = meta.scopes_supported.filter((s) => scopes.includes(s));
     return new Response(JSON.stringify(meta), { status: res.status, headers: { 'content-type': 'application/json' } });
   }) as typeof fetch;
+}
+
+/**
+ * Cancel the saved sign-in with the service itself (OAuth token revocation, RFC 7009), so a copy of the tokens
+ * stops working too. True when the service confirmed it; false when it offers no way to cancel, nothing is saved,
+ * or the request failed. The caller deletes the copy on this machine either way.
+ */
+export async function revokeSignIn(opts: { url: string; storeFile: string; cipher?: TokenCipher; fetchFn?: typeof fetch }): Promise<boolean> {
+  const saved = new FileOAuthProvider(opts.storeFile, '', () => undefined, opts.cipher);
+  const tokens = saved.tokens();
+  const clientId = saved.clientInformation()?.client_id;
+  if (!tokens?.access_token || !clientId) return false;
+  try {
+    const { authorizationServerMetadata: server } = await discoverOAuthServerInfo(new URL(opts.url), { fetchFn: opts.fetchFn });
+    // Only the OAuth form of the server's settings can name one; the OpenID form has no such field.
+    const endpoint = server && 'revocation_endpoint' in server ? server.revocation_endpoint : undefined;
+    if (!endpoint) return false;
+    // The refresh token first: cancelling it also ends the access tokens made from it.
+    const cancel = async (token: string, hint: string) =>
+      (await (opts.fetchFn ?? fetch)(endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token, token_type_hint: hint, client_id: clientId }) })).ok;
+    const refreshed = tokens.refresh_token ? await cancel(tokens.refresh_token, 'refresh_token') : true;
+    const accessed = await cancel(tokens.access_token, 'access_token');
+    return refreshed && accessed;
+  } catch {
+    return false;
+  }
 }
 
 /** Loopback listener that receives the OAuth redirect (http://127.0.0.1:<port>/callback). */

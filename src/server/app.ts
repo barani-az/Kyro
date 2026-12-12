@@ -10,7 +10,7 @@ import { privateDir } from '../core/private.js';
 import { Session } from '../core/session.js';
 import { connectMs365, followMs365Log } from '../mcp/ms365Server.js';
 import { createConnect } from './connect.js';
-import { connectRemoteMcp, type TokenCipher } from '../mcp/remote.js';
+import { connectRemoteMcp, revokeSignIn, type TokenCipher } from '../mcp/remote.js';
 
 export interface AppOptions {
   /** Where sign-in, audit and other local data live. */
@@ -90,6 +90,8 @@ export async function createApp(env: NodeJS.ProcessEnv, opts: AppOptions) {
     ms365: ({ work, deviceCode }) => connectMs365(root, ms365Env(work), { deviceCode, log: say('ms365-server') }),
     log: say('connect'),
     ms365Browser: Boolean(env.M365_CLIENT_ID),
+    // Atlassian can cancel a sign-in; Microsoft has no way to cancel one app's sign-in, so its server only clears its own copy.
+    revoke: async (tool) => (tool === 'jira' && fs.existsSync(rovoStore) ? revokeSignIn({ url: ROVO_URL, storeFile: rovoStore, cipher: opts.cipher }) : false),
     remember: (tool, settings) => {
       if (tool === 'jira') {
         if (!settings) fs.rmSync(rovoStore, { force: true }); // signing out of Jira forgets its tokens

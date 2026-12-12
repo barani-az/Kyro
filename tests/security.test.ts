@@ -15,7 +15,8 @@ import { retryRateLimited } from '../src/core/retry.js';
 import { maskSecrets } from '../src/core/secrets.js';
 import { Session, type CoreToUi, type SessionDeps } from '../src/core/session.js';
 import { ms365Command } from '../src/mcp/ms365Server.js';
-import { codeFromCallback, FileOAuthProvider, isSafeToOpen, narrowScopes } from '../src/mcp/remote.js';
+import { codeFromCallback, FileOAuthProvider, isSafeToOpen, narrowScopes, revokeSignIn } from '../src/mcp/remote.js';
+import { createConnect } from '../src/server/connect.js';
 import { refusal } from '../src/server/guard.js';
 import { createFakeMs365 } from './helpers/fakeMs365.js';
 import { createFakeRovo, type FakeRovo } from './helpers/fakeRovo.js';
@@ -482,5 +483,66 @@ describe('the audit log', () => {
     const [saved] = log.list();
     expect(saved.request).toBe('email Priya the wifi password: [hidden]');
     expect(saved.step.params.to).toBe('priya@example.com');
+  });
+});
+
+describe('signing out cancels the sign-in with the service, not just on this machine', () => {
+  const mcp = 'https://mcp.example/v2/mcp';
+  function service(opts: { revocation?: boolean } = {}) {
+    const revoked: URLSearchParams[] = [];
+    const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+    const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.startsWith('https://mcp.example/.well-known/oauth-protected-resource')) return json({ resource: mcp, authorization_servers: ['https://auth.example/t1'] });
+      if (url.startsWith('https://auth.example/.well-known/oauth-authorization-server')) {
+        return json({
+          issuer: 'https://auth.example/t1',
+          authorization_endpoint: 'https://auth.example/authorize',
+          token_endpoint: 'https://auth.example/oauth/token',
+          response_types_supported: ['code'],
+          ...(opts.revocation === false ? {} : { revocation_endpoint: 'https://auth.example/oauth/revoke' }),
+        });
+      }
+      if (url === 'https://auth.example/oauth/revoke') {
+        revoked.push(new URLSearchParams(String(init?.body)));
+        return new Response('', { status: 200 });
+      }
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+    return { fetchFn, revoked };
+  }
+  const signedIn = () => {
+    const file = tmp('oauth.json');
+    const p = new FileOAuthProvider(file, 'http://127.0.0.1:8976/callback', () => undefined);
+    p.saveClientInformation({ client_id: 'kyro-client' } as any);
+    p.saveTokens({ access_token: 'access-1', refresh_token: 'refresh-1', token_type: 'Bearer' });
+    return file;
+  };
+
+  it('asks the service to cancel the saved tokens, and says it did', async () => {
+    const { fetchFn, revoked } = service();
+    expect(await revokeSignIn({ url: mcp, storeFile: signedIn(), fetchFn })).toBe(true);
+    expect(revoked.map((b) => [b.get('token'), b.get('token_type_hint'), b.get('client_id')])).toEqual([
+      ['refresh-1', 'refresh_token', 'kyro-client'],
+      ['access-1', 'access_token', 'kyro-client'],
+    ]);
+  });
+
+  it('says it could not when the service offers no way to cancel, or there is nothing saved', async () => {
+    expect(await revokeSignIn({ url: mcp, storeFile: signedIn(), fetchFn: service({ revocation: false }).fetchFn })).toBe(false);
+    expect(await revokeSignIn({ url: mcp, storeFile: tmp('none.json'), fetchFn: service().fetchFn })).toBe(false);
+  });
+
+  it('cancels with the service before it forgets the saved sign-in', async () => {
+    const steps: string[] = [];
+    const hooks = createConnect({
+      connections: [],
+      rovo: async () => { throw new Error('not used'); },
+      ms365: async () => { throw new Error('not used'); },
+      revoke: async (tool) => (steps.push(`revoke ${tool}`), true),
+      remember: (tool) => void steps.push(`forget ${tool}`),
+    });
+    await hooks.signOut('jira');
+    expect(steps).toEqual(['revoke jira', 'forget jira']);
   });
 });
