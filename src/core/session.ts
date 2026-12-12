@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   type ActionKind,
   actionUnderstanding,
@@ -22,11 +23,12 @@ import { route } from './router.js';
 import type { Candidate, ConfirmationCard, Fields, HintedField, JsonSchema, Question, Understanding } from './types.js';
 import { understand } from './understand.js';
 
+// `cardId` is the card the window showed when the message was sent ("" for none): a yes counts only for that card.
 export type UiToCore =
-  | { type: 'submit'; text: string; images?: string[] }
-  | { type: 'answer'; choiceId?: string; text?: string }
+  | { type: 'submit'; text: string; images?: string[]; cardId?: string }
+  | { type: 'answer'; choiceId?: string; text?: string; cardId?: string }
   | { type: 'stop' }
-  | { type: 'confirm' }
+  | { type: 'confirm'; cardId?: string }
   | { type: 'cancel' }
   | { type: 'fallback'; option: 'answer-one' | 'save-draft' }
   /** Sent by the window right after a sign-in card: resolves when the user has finished signing in. */
@@ -65,7 +67,7 @@ export type CoreToUi =
   | { type: 'assistant'; text: string; reasoning?: string; suggestions?: string[]; action?: 'screenshot' }
   | { type: 'question'; question: Question }
   | { type: 'draft'; connection: string; rows: { field: string; value: string; assumed: boolean }[] }
-  | { type: 'card'; card: ConfirmationCard; canConfirm: boolean; unresolved: string[]; options: string[]; errors: string[]; canSuggest?: boolean }
+  | { type: 'card'; cardId: string; card: ConfirmationCard; canConfirm: boolean; unresolved: string[]; options: string[]; errors: string[]; canSuggest?: boolean }
   | { type: 'result'; ok: boolean; text: string; url?: string; stamp?: string; linkText?: string; suggestions?: string[] }
   | { type: 'signin'; tool: ConnectTool; service: string; how: 'browser' | 'code'; text: string; url?: string; code?: string; alt?: Candidate }
   | { type: 'error'; message: string };
@@ -203,6 +205,8 @@ export class Session {
   private lookedAt?: string[];
   private lastQuestion?: Question;
   private lastCard?: CoreToUi;
+  /** The card the window showed when the message being handled was sent, if it said. */
+  private onScreen?: string;
   /** True while a draft came out of a conversation: then it is never created without the user saying so. */
   private conversational = false;
   /** Who was ranked for the open draft, kept for the card's warnings and the audit log. */
@@ -317,6 +321,8 @@ export class Session {
   }
 
   private async dispatch(msg: UiToCore): Promise<CoreToUi[]> {
+    // "wait" and "cancel" skip the queue (see handle), so they leave the card of the message being handled alone.
+    if (msg.type !== 'wait' && msg.type !== 'cancel') this.onScreen = 'cardId' in msg ? msg.cardId : undefined;
     try {
       switch (msg.type) {
         case 'submit':
@@ -326,7 +332,7 @@ export class Session {
         case 'stop':
           return await this.stop();
         case 'confirm':
-          return await this.confirm();
+          return this.stale() ? this.changed() : await this.confirm();
         case 'cancel':
           if (this.state.kind === 'signing-in') this.deps.connect?.cancel(this.state.tool);
           this.state = { kind: 'idle' };
@@ -359,6 +365,19 @@ export class Session {
       if (this.state.asking && this.lastQuestion) return [{ type: 'question', question: this.lastQuestion }];
     }
     return [];
+  }
+
+  /**
+   * A card is waiting, but not the one the window showed when this yes was sent: a change that arrived first
+   * replaced it. The user has not seen the new one, so their yes must not create it.
+   */
+  private stale(): boolean {
+    const waiting = this.state.kind === 'confirming' || (this.state.kind === 'batch' && Boolean(this.state.plans));
+    return waiting && this.onScreen !== undefined && this.lastCard?.type === 'card' && this.onScreen !== this.lastCard.cardId;
+  }
+
+  private changed(): CoreToUi[] {
+    return [{ type: 'info', text: 'The card changed before your yes arrived, so nothing was sent. Check it and confirm again.' }, ...this.repeatPrompt()];
   }
 
   private drop(): CoreToUi[] {
@@ -396,11 +415,11 @@ export class Session {
     const live = this.state.kind === 'asking' || this.state.kind === 'confirming' ? this.state : undefined;
     if (live && !images?.length) {
       if (CANCEL.test(text) || (live.kind === 'confirming' && NO.test(text))) return this.drop();
-      if (live.kind === 'confirming' && YES.test(text)) return this.confirm();
+      if (live.kind === 'confirming' && YES.test(text)) return this.stale() ? this.changed() : this.confirm();
     }
     if (this.state.kind === 'batch' && !images?.length) {
       if (CANCEL.test(text) || NO.test(text)) return this.drop();
-      if (this.state.plans && YES.test(text)) return this.confirm();
+      if (this.state.plans && YES.test(text)) return this.stale() ? this.changed() : this.confirm();
     }
     if (!images?.length && (GREETING.test(text) || THANKS.test(text))) {
       const reply = THANKS.test(text) ? "You're welcome." : 'Hi. Tell me what you need: a problem, a task or a question.';
@@ -730,6 +749,7 @@ export class Session {
     ].filter(Boolean);
     this.lastCard = {
       type: 'card',
+      cardId: randomUUID(),
       ...(this.deps.assignment && !qn.fields.action && schema.properties?.assignee ? { canSuggest: true } : {}),
       card: notes.length ? { ...plan.card, warnings: [...plan.card.warnings, ...notes] } : plan.card,
       canConfirm: unresolved.length === 0 && plan.errors.length === 0 && !conn.readOnly,
@@ -1186,6 +1206,7 @@ function batchCard(plans: { conn: Connection; plan: Plan }[]): CoreToUi {
   const sameKind = new Set(cards.map((c) => c.title)).size === 1;
   return {
     type: 'card',
+    cardId: randomUUID(),
     card: {
       title: sameKind && cards[0].many ? cards[0].many.replace('{n}', String(n)) : `Do these ${n} things?`,
       connectionName: [...new Set(plans.map((p) => p.conn.name))].join(' and '),

@@ -641,12 +641,13 @@ function submitText(typed, pick = false) {
   if (!text) return;
   // A command is never the answer to a waiting question.
   const answering = pending && !sent.length && !text.startsWith('/');
+  const cardId = cardEl ? cardEl.dataset.cardId || '' : ''; // the card on screen, before it is cleared below
   out.querySelectorAll('.preview .actions').forEach(a => a.remove());
   setImages([]);
   clearPrompt();
   if (pick) picked('Chosen', text); else echo(text, sent[0]);
   lastSent = text;
-  send(answering ? { type: 'answer', text } : { type: 'submit', text, ...(sent.length ? { images: sent } : {}) });
+  send(answering ? { type: 'answer', text, cardId } : { type: 'submit', text, cardId, ...(sent.length ? { images: sent } : {}) });
 }
 function newChat() { if (busy) return; setImages([]); reset(); send({ type: 'new' }).then(() => home()); }
 
@@ -934,7 +935,7 @@ function renderCard(m) {
     // On a live site the first press only arms the button, so one stray click or Enter cannot create a real issue.
     const words = el('span', { text: btnText });
     const btn = el('button', { class: 'btn primary', type: 'button' }, words, el('span', { class: 'key', text: '↵' }));
-    const go = () => { clearPrompt(); picked('Confirmed', btnText); send({ type: 'confirm' }); };
+    const go = () => { clearPrompt(); picked('Confirmed', btnText); send({ type: 'confirm', cardId: m.cardId }); };
     const press = () => {
       if (busy) return; // already sending: a double-click must not send twice
       if (!live || btn.dataset.armed) return go();
@@ -956,6 +957,7 @@ function renderCard(m) {
   if (summary && bridge && bridge.capture) chips.append(el('button', { class: 'btn', type: 'button', text: 'Attach a screenshot', onclick: () => document.getElementById('shotbtn').click() }));
   if (chips.childElementCount) box.append(chips);
 
+  box.dataset.cardId = m.cardId || ''; // a typed "yes" says which card it answers
   cardEl = box;
   add(box);
   input.placeholder = CARD_PLACEHOLDER; hint();

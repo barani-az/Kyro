@@ -226,6 +226,40 @@ describe('what leaves, and what is written down', () => {
   });
 });
 
+describe('a yes counts only for the card on screen', () => {
+  const draft = (summary: string) => ({ intent: 'ticket', reply: 'Drafted.', suggestions: [], ticket: { issuetype: 'Task', summary, project: 'KAN' } });
+  async function twoCards() {
+    const { gw } = scripted([draft('Old title'), draft('New title')]);
+    const s = session({ llm: gw });
+    const first = card(await s.handle({ type: 'submit', text: 'log it in KAN' }))!;
+    const second = card(await s.handle({ type: 'submit', text: 'change the title', cardId: first.cardId }))!;
+    return { s, first, second };
+  }
+
+  it('gives every card its own id', async () => {
+    const { first, second } = await twoCards();
+    expect(first.cardId).toBeTruthy();
+    expect(second.cardId).toBeTruthy();
+    expect(second.cardId).not.toBe(first.cardId);
+  });
+
+  it('refuses a confirm for a card that has changed since, and shows the new one', async () => {
+    const { s, first, second } = await twoCards();
+    const out = await s.handle({ type: 'confirm', cardId: first.cardId });
+    expect(created()).toHaveLength(0);
+    expect(card(out)?.cardId).toBe(second.cardId);
+    await s.handle({ type: 'confirm', cardId: second.cardId });
+    expect(created().map((c) => c.args.summary)).toEqual(['New title']);
+  });
+
+  it('does not take a typed yes for a card that was not on screen when it was typed', async () => {
+    const { s, first } = await twoCards();
+    await s.handle({ type: 'submit', text: 'yes', cardId: first.cardId });
+    await s.handle({ type: 'submit', text: 'create it', cardId: '' });
+    expect(created()).toHaveLength(0);
+  });
+});
+
 describe.skipIf(process.platform === 'win32')('local files only this user can read', () => {
   const mode = (p: string) => fs.statSync(p).mode & 0o777;
   const entry = { at: '2026-12-12T00:00:00Z', connection: 'x', request: 'r', step: { connectionId: 'x', op: 'create' as const, params: {} }, result: { ok: true as const, id: 'A-1', url: '' } };
